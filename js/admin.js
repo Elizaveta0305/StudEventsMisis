@@ -1,85 +1,10 @@
 (function(){
   'use strict';
 
-  const STORAGE_KEY = 'studEvents.events.v1';
+  const API_URL = '../api/events.php';
   const ROLE_KEYS = ['organizers', 'volunteers', 'participants'];
-  const ROLE_ALIASES = {
-    'Организаторы': 'organizers',
-    'Волонтёры': 'volunteers',
-    'Участники': 'participants'
-  };
   const MAX_ORDER_SIZE = 2.5 * 1024 * 1024;
   const MAX_COVER_SIZE = 1.5 * 1024 * 1024;
-
-  const DEFAULT_STUDENTS = [
-    { name: 'Александра Иванова', group: 'ИТ-23' },
-    { name: 'Михаил Петров', group: 'ИТ-22' },
-    { name: 'Елизавета Розенко', group: 'ИТ-23' },
-    { name: 'Даниил Смирнов', group: 'Э/Ц-24' },
-    { name: 'Мария Кузнецова', group: 'ИТ-23' }
-  ];
-
-  const DEFAULT_STAFF = [
-    { name: 'Анна Михайловна Мартынова', department: 'УВР' },
-    { name: 'Наталья Анатольевна Полева', department: 'ИЭФ' },
-    { name: 'Ольга Александровна Верзилина', department: 'ИЭФ' },
-    { name: 'Антон Юрьевич Соловьев', department: 'ФАИТ' },
-    { name: 'Нелли Игоревна Ковтун', department: 'ФАИТ' }
-  ];
-
-  const DEMO_EVENTS = [
-    {
-      id: 'event-1',
-      title: 'Хахакмекфест 2027',
-      type: 'Научное',
-      level: 'Всероссийский',
-      date: '2027-08-12',
-      time: '14:00',
-      location: 'Главный корпус МИСИС',
-      signer: 'Анна Михайловна Мартынова',
-      description: 'Хакатон для студентов и школьников. Участники объединяются в команды, чтобы за один день разработать и представить собственные проекты.',
-      roles: {
-        organizers: [{ name: 'Елизавета Розенко', group: 'ИТ-23' }],
-        volunteers: [{ name: 'Александра Иванова', group: 'ИТ-23' }, { name: 'Даниил Смирнов', group: 'Э/Ц-24' }],
-        participants: [{ name: 'Михаил Петров', group: 'ИТ-22' }, { name: 'Мария Кузнецова', group: 'ИТ-23' }]
-      },
-      staff: [{ name: 'Анна Михайловна Мартынова', department: 'УВР' }]
-    },
-    {
-      id: 'event-2',
-      title: 'День открытых дверей',
-      type: 'Общественное',
-      level: 'Университетский',
-      date: '2026-09-01',
-      time: '10:00',
-      location: 'Главный корпус МИСИС',
-      signer: 'Наталья Викторовна Петрова',
-      description: 'Знакомство абитуриентов с университетом, образовательными программами и студенческой жизнью.',
-      roles: {
-        organizers: [{ name: 'Михаил Петров', group: 'ИТ-22' }],
-        volunteers: [{ name: 'Елизавета Розенко', group: 'ИТ-23' }],
-        participants: [{ name: 'Александра Иванова', group: 'ИТ-23' }, { name: 'Мария Кузнецова', group: 'ИТ-23' }]
-      },
-      staff: [{ name: 'Наталья Викторовна Петрова', department: 'ИЭФ' }, { name: 'Анатолий Иванович', department: 'ФММТ' }]
-    },
-    {
-      id: 'event-3',
-      title: 'Погружение 2026',
-      type: 'Университетское',
-      level: 'Городской',
-      date: '2026-08-25',
-      time: '16:30',
-      location: 'Университетский кампус',
-      signer: 'Ольга Александровна Иванова',
-      description: 'Встреча для знакомства и сплочения студентов. В программе командные задания, экскурсия по кампусу и общение.',
-      roles: {
-        organizers: [{ name: 'Даниил Смирнов', group: 'Э/Ц-24' }],
-        volunteers: [{ name: 'Мария Кузнецова', group: 'ИТ-23' }, { name: 'Александра Иванова', group: 'ИТ-23' }],
-        participants: [{ name: 'Елизавета Розенко', group: 'ИТ-23' }, { name: 'Михаил Петров', group: 'ИТ-22' }]
-      },
-      staff: [{ name: 'Ольга Александровна Иванова', department: 'ИЭФ' }]
-    }
-  ];
 
   const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -92,6 +17,17 @@
 
   function normalizeName(name){
     return String(name || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');
+  }
+
+  function normalizeTimeValue(value){
+    const time = String(value || '').trim();
+    return /^[-–—−]$/.test(time) ? '' : time;
+  }
+
+  function formatTimeRange(event){
+    const start = normalizeTimeValue(event.startTime ?? event.time);
+    const end = normalizeTimeValue(event.endTime);
+    return `${start || 'Не указано'} — ${end || 'Не указано'}`;
   }
 
   function formatDateKey(date){
@@ -131,27 +67,22 @@
     window.showOperationFeedback?.(type, message, target);
   }
 
-  function readEvents(){
-    try{
-      const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-      return Array.isArray(stored)
-        ? stored.map((event, index) => ({
-          ...event,
-          id: event.id || `calendar-${event.date || 'undated'}-${index + 1}`
-        }))
-        : [];
-    }catch{
-      return [];
-    }
-  }
-
-  function writeEvents(events){
-    try{
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
-      return true;
-    }catch{
-      return false;
-    }
+  async function requestEvents(method = 'GET', body = null, id = null, resource = ''){
+    const url = new URL(API_URL, window.location.href);
+    if(id !== null) url.searchParams.set('id', id);
+    if(resource) url.searchParams.set('resource', resource);
+    const headers = { Accept: 'application/json' };
+    if(body !== null) headers['Content-Type'] = 'application/json';
+    if(method !== 'GET') headers['X-CSRF-Token'] = window.StudAuth?.csrfToken || '';
+    const response = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body: body === null ? undefined : JSON.stringify(body)
+    });
+    const result = await response.json().catch(() => ({}));
+    if(!response.ok) throw new Error(result.error || 'Не удалось выполнить запрос к мероприятиям.');
+    return result;
   }
 
   function announceChange(){
@@ -159,56 +90,11 @@
   }
 
   function getRoles(event){
-    const source = event.roles || event.studentsByRole || event.students || {};
-    const roles = { organizers: [], volunteers: [], participants: [] };
-    if(!source || Array.isArray(source)) return roles;
-
-    Object.entries(source).forEach(([key, people]) => {
-      const role = ROLE_KEYS.includes(key) ? key : ROLE_ALIASES[key];
-      if(role && Array.isArray(people)) roles[role] = people.filter(person => person && person.name);
-    });
-
-    return roles;
-  }
-
-  function toPerson(value){
-    if(typeof value === 'string') return { name: value.trim() };
-    const person = { name: String(value?.name || '').trim() };
-    if(value?.group) person.group = value.group;
-    if(value?.department) person.department = value.department;
-    return person;
-  }
-
-  function buildDirectory(events){
-    const students = new Map();
-    const staff = new Map();
-
-    function addStudent(value){
-      const person = toPerson(value);
-      if(!person.name) return;
-      const key = normalizeName(person.name);
-      const existing = students.get(key);
-      if(!existing || (!existing.group && person.group)) students.set(key, { name: person.name, group: person.group || '' });
-    }
-
-    function addStaff(value){
-      const person = toPerson(value);
-      if(!person.name) return;
-      const key = normalizeName(person.name);
-      const existing = staff.get(key);
-      if(!existing || (!existing.department && person.department)) staff.set(key, { name: person.name, department: person.department || '' });
-    }
-
-    DEFAULT_STUDENTS.forEach(addStudent);
-    DEFAULT_STAFF.forEach(addStaff);
-
-    events.forEach(event => {
-      Object.values(getRoles(event)).flat().forEach(addStudent);
-      (Array.isArray(event.staff) ? event.staff : []).forEach(addStaff);
-    });
-
-    const byName = (a, b) => a.name.localeCompare(b.name, 'ru');
-    return { students: [...students.values()].sort(byName), staff: [...staff.values()].sort(byName) };
+    const roles = event.roles || {};
+    return Object.fromEntries(ROLE_KEYS.map(role => [
+      role,
+      Array.isArray(roles[role]) ? roles[role].filter(person => person && person.name) : []
+    ]));
   }
 
   function readFileAsDataUrl(file){
@@ -229,6 +115,15 @@
     const ext = extOf(filename).toUpperCase();
     if(ext === 'DOC' || ext === 'DOCX') return 'W';
     return ext.slice(0, 4) || 'FILE';
+  }
+
+  function toPerson(value){
+    if(typeof value === 'string') return { name: value.trim() };
+    return {
+      name: String(value?.name || '').trim(),
+      group: String(value?.group || ''),
+      department: String(value?.department || '')
+    };
   }
 
   function createPeoplePicker(root, config){
@@ -462,7 +357,8 @@
       type: form.elements.namedItem('event_type'),
       level: form.elements.namedItem('event_level'),
       date: form.elements.namedItem('event_date'),
-      time: form.elements.namedItem('event_time'),
+      startTime: form.elements.namedItem('event_start_time'),
+      endTime: form.elements.namedItem('event_end_time'),
       location: form.elements.namedItem('event_location'),
       signer: form.elements.namedItem('event_signer'),
       description: form.elements.namedItem('event_description'),
@@ -482,7 +378,8 @@
     const coverHint = $('#adminCoverHint');
 
     const state = { query: '', type: '', period: 'upcoming' };
-    let directory = buildDirectory(readEvents());
+    let events = [];
+    let directory = { students: [], staff: [] };
     let editingId = null;
     let baseline = '';
     let isOpen = false;
@@ -503,25 +400,28 @@
         id: `adminPicker-${role}`,
         labelId: root.dataset.labelId,
         placeholder: root.dataset.placeholder,
-        getDirectory: () => role === 'staff' ? directory.staff : directory.students
+        getDirectory: () => directory.students
       });
     });
 
-    function refreshDirectory(){
-      const events = readEvents();
-      directory = buildDirectory(events);
-
-      const names = new Set(directory.staff.map(person => person.name));
-      events.forEach(event => {
-        if(event.signer) names.add(event.signer);
-      });
-
+    async function refreshDirectory(){
+      const result = await requestEvents('GET', null, null, 'directory');
+      directory = {
+        students: Array.isArray(result.students) ? result.students : [],
+        staff: Array.isArray(result.staff) ? result.staff : []
+      };
       signerList.replaceChildren();
-      Array.from(names).sort((a, b) => a.localeCompare(b, 'ru')).forEach(name => {
+      directory.staff.forEach(person => {
         const option = document.createElement('option');
-        option.value = name;
+        option.value = person.name;
         signerList.appendChild(option);
       });
+    }
+
+    async function refreshEvents(){
+      const result = await requestEvents();
+      events = Array.isArray(result.events) ? result.events : [];
+      renderList();
     }
 
     function effectiveOrder(){
@@ -602,12 +502,13 @@
         type: fields.type.value,
         level: fields.level.value,
         date: fields.date.value,
-        time: fields.time.value,
+        startTime: normalizeTimeValue(fields.startTime.value),
+        endTime: normalizeTimeValue(fields.endTime.value),
         location: fields.location.value.trim(),
         signer: fields.signer.value.trim(),
         description: fields.description.value.trim(),
         hidden: fields.descriptionHidden.checked,
-        people: [...ROLE_KEYS, 'staff'].map(role => pickers[role].getValues().map(person => normalizeName(person.name))),
+        people: ROLE_KEYS.map(role => pickers[role].getValues().map(person => normalizeName(person.name))),
         order: files.order.draft ? `new:${files.order.draft.name}` : (files.order.removed ? 'removed' : 'keep'),
         cover: files.cover.draft ? 'new' : (files.cover.removed ? 'removed' : 'keep')
       });
@@ -644,7 +545,8 @@
       fields.type.value = event.type || '';
       fields.level.value = event.level || '';
       fields.date.value = event.date || event.dateISO || '';
-      fields.time.value = event.time || '';
+      fields.startTime.value = event.startTime ?? event.time ?? '';
+      fields.endTime.value = event.endTime || '';
       fields.location.value = event.location || '';
       fields.signer.value = event.signer || '';
       fields.description.value = event.description || '';
@@ -655,7 +557,6 @@
 
       const roles = getRoles(event);
       ROLE_KEYS.forEach(role => pickers[role].setValues(roles[role]));
-      pickers.staff.setValues(Array.isArray(event.staff) ? event.staff : []);
 
       files.order.current = event.orderFile || null;
       files.cover.current = event.cover || '';
@@ -664,19 +565,28 @@
       updateDateHint();
     }
 
-    function openDrawer(eventId){
-      refreshDirectory();
+    async function openDrawer(eventId){
       lastFocus = document.activeElement;
       editingId = eventId || null;
       resetForm();
 
-      const existing = editingId ? readEvents().find(event => event.id === editingId) : null;
+      let existing = editingId ? events.find(event => String(event.id) === String(editingId)) : null;
 
       if(editingId && !existing){
         notify('error', 'Мероприятие не найдено. Возможно, его уже удалили.', section);
         editingId = null;
         renderList();
         return;
+      }
+
+      if(editingId){
+        try{
+          const result = await requestEvents('GET', null, editingId);
+          existing = result.event;
+        }catch(error){
+          notify('error', error.message || 'Не удалось загрузить мероприятие.', section);
+          return;
+        }
       }
 
       if(existing){
@@ -757,28 +667,24 @@
       return firstInvalid;
     }
 
-    function newId(){
-      return `calendar-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    }
-
     function buildRecord(existing){
       const record = {
         ...(existing || {}),
-        id: existing?.id || newId(),
         title: fields.title.value.trim(),
         type: fields.type.value,
         level: fields.level.value,
         date: fields.date.value,
         dateISO: fields.date.value,
-        time: fields.time.value,
+        startTime: normalizeTimeValue(fields.startTime.value),
+        endTime: normalizeTimeValue(fields.endTime.value),
+        time: normalizeTimeValue(fields.startTime.value),
         location: fields.location.value.trim(),
         signer: fields.signer.value.trim(),
         description: fields.description.value.trim(),
         descriptionHidden: fields.descriptionHidden.checked,
         cover: effectiveCover(),
         orderFile: effectiveOrder(),
-        roles: Object.fromEntries(ROLE_KEYS.map(role => [role, pickers[role].getValues()])),
-        staff: pickers.staff.getValues()
+        roles: Object.fromEntries(ROLE_KEYS.map(role => [role, pickers[role].getValues()]))
       };
 
       delete record.studentsByRole;
@@ -801,53 +707,52 @@
       syncSelect(typeFilter);
     }
 
-    function saveEvent(){
-      const events = readEvents();
-      const index = editingId ? events.findIndex(event => event.id === editingId) : -1;
-      const existing = index >= 0 ? events[index] : null;
-
+    async function saveEvent(){
+      const existing = editingId ? events.find(event => String(event.id) === String(editingId)) : null;
       if(editingId && !existing){
         notify('error', 'Мероприятие уже удалено и не может быть сохранено.', drawer);
         return;
       }
 
       const record = buildRecord(existing);
-
-      if(existing) events[index] = record;
-      else events.push(record);
-
-      if(!writeEvents(events)){
-        notify('error', 'Не удалось сохранить: хранилище браузера переполнено. Прикрепите файл или обложку меньшего размера.', drawer);
+      try{
+        const result = await requestEvents(existing ? 'PUT' : 'POST', record, existing?.id ?? null);
+        const saved = result.event;
+        events = existing
+          ? events.map(event => String(event.id) === String(saved.id) ? saved : event)
+          : [...events, saved];
+        announceChange();
+        closeDrawer();
+        ensureVisible(saved);
+        highlightId = String(saved.id);
+        renderList();
+        notify('success', existing ? `Изменения мероприятия «${saved.title}» сохранены.` : `Мероприятие «${saved.title}» создано.`, section);
+      }catch(error){
+        notify('error', error.message || 'Не удалось сохранить мероприятие.', drawer);
         return;
       }
-
-      announceChange();
-      closeDrawer();
-      ensureVisible(record);
-      highlightId = record.id;
-      renderList();
-      notify('success', existing ? `Изменения мероприятия «${record.title}» сохранены.` : `Мероприятие «${record.title}» создано.`, section);
     }
 
     async function deleteEvent(id){
-      const events = readEvents();
-      const target = events.find(event => event.id === id);
+      const target = events.find(event => String(event.id) === String(id));
       if(!target) return false;
 
       const confirmed = await window.StudDialog.confirm({
         title: 'Удалить мероприятие?',
-        text: `«${target.title || target.name || 'Мероприятие'}» · ${formatLongDate(target.date)}\nВместе с ним удалятся обложка, приказ и списки участников. Действие нельзя отменить.`,
+        text: `«${target.title || target.name || 'Мероприятие'}» · ${formatLongDate(target.date)}\nДействие нельзя отменить.`,
         confirmLabel: 'Удалить'
       });
 
       if(!confirmed) return false;
 
-      const remaining = readEvents().filter(event => event.id !== id);
-      if(!writeEvents(remaining)){
-        notify('error', 'Не удалось удалить мероприятие в этом браузере.', section);
+      try{
+        await requestEvents('DELETE', null, id);
+      }catch(error){
+        notify('error', error.message || 'Не удалось удалить мероприятие.', section);
         return false;
       }
 
+      events = events.filter(event => String(event.id) !== String(id));
       announceChange();
       renderList();
       notify('success', `Мероприятие «${target.title || target.name || 'Мероприятие'}» удалено.`, section);
@@ -859,7 +764,7 @@
     }
 
     function compareEvents(a, b){
-      return `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`);
+      return `${a.date || ''} ${a.startTime || a.time || ''}`.localeCompare(`${b.date || ''} ${b.startTime || b.time || ''}`);
     }
 
     function matchesFilters(event){
@@ -915,7 +820,7 @@
 
       const count = peopleCount(event);
       const meta = [
-        event.time,
+        formatTimeRange(event),
         event.location,
         count ? `${count} ${plural(count, 'человек', 'человека', 'человек')}` : 'Участники не назначены'
       ].filter(Boolean);
@@ -944,17 +849,12 @@
 
       if(kind === 'none'){
         emptyTitle.textContent = 'Мероприятий пока нет';
-        emptyText.textContent = 'Создайте первое мероприятие или загрузите демонстрационные данные, чтобы проверить календарь и страницы мероприятий.';
+        emptyText.textContent = 'Создайте первое мероприятие.';
 
         const create = el('button', 'admin-button', 'Создать мероприятие');
         create.type = 'button';
         create.addEventListener('click', () => openDrawer());
-
-        const demo = el('button', 'admin-button admin-button-secondary', 'Загрузить демо-данные');
-        demo.type = 'button';
-        demo.addEventListener('click', loadDemo);
-
-        emptyActions.append(create, demo);
+        emptyActions.append(create);
       }else{
         emptyTitle.textContent = 'Ничего не найдено';
         emptyText.textContent = 'Измените запрос или период, чтобы увидеть мероприятия.';
@@ -978,7 +878,7 @@
     }
 
     function renderList(){
-      const all = readEvents();
+      const all = events;
       const today = todayKey();
 
       const base = all.filter(matchesFilters);
@@ -1030,34 +930,6 @@
         highlightTimer = window.setTimeout(() => row?.classList.remove('is-highlighted'), 2400);
         highlightId = '';
       }
-    }
-
-    function loadDemo(){
-      const events = readEvents();
-      const existingIds = new Set(events.map(event => event.id));
-      const added = DEMO_EVENTS.filter(event => !existingIds.has(event.id));
-
-      added.forEach(event => events.push({ ...event, dateISO: event.date, cover: '', orderFile: null, descriptionHidden: false }));
-
-      if(!added.length){
-        notify('warning', 'Демонстрационные мероприятия уже добавлены.', section);
-        return;
-      }
-
-      if(!writeEvents(events)){
-        notify('error', 'Не удалось сохранить демонстрационные данные в этом браузере.', section);
-        return;
-      }
-
-      announceChange();
-      state.query = '';
-      state.type = '';
-      state.period = 'all';
-      searchInput.value = '';
-      typeFilter.value = '';
-      syncSelect(typeFilter);
-      renderList();
-      notify('success', `Добавлено демонстрационных мероприятий: ${added.length}.`, section);
     }
 
     createButton.addEventListener('click', () => openDrawer());
@@ -1238,16 +1110,40 @@
         return;
       }
 
+      const signer = normalizeName(fields.signer.value);
+      if(!directory.staff.some(person => normalizeName(person.name) === signer)){
+        status.textContent = 'Выберите ответственного сотрудника из списка.';
+        notify('warning', 'Для создания служебной записки выберите ответственного сотрудника из базы.', drawer);
+        fields.signer.focus();
+        return;
+      }
+
+      const organizers = new Set(pickers.organizers.getValues().map(person => normalizeName(person.name)));
+      const conflictingNames = pickers.volunteers.getValues()
+        .map(person => person.name)
+        .filter(name => organizers.has(normalizeName(name)));
+
+      if(conflictingNames.length){
+        const uniqueNames = [...new Set(conflictingNames)];
+        status.textContent = 'Студент назначен одновременно организатором и волонтёром.';
+        notify('error', `Нельзя назначить одного студента организатором и волонтёром: ${uniqueNames.join(', ')}.`, drawer);
+        return;
+      }
+
       saveEvent();
     });
 
-    window.addEventListener('storage', event => {
-      if(event.key === STORAGE_KEY) renderList();
+    window.addEventListener('focus', () => {
+      refreshEvents().catch(error => notify('error', error.message, section));
+      refreshDirectory().catch(error => notify('error', error.message, section));
     });
-    window.addEventListener('studEvents:updated', renderList);
 
-    refreshDirectory();
-    renderList();
+    Promise.all([refreshEvents(), refreshDirectory()]).catch(error => {
+      summary.textContent = 'Не удалось загрузить мероприятия из базы данных.';
+      listElement.replaceChildren();
+      listElement.hidden = true;
+      notify('error', error.message || 'Не удалось загрузить данные мероприятий.', section);
+    });
   }
 
   function initializeTabs(){
@@ -1323,9 +1219,135 @@
     });
   }
 
+  function initializeStaffForm(){
+    const form = $('#adminStaffForm');
+    const status = $('#adminStaffStatus');
+    const submit = $('#adminStaffSubmit');
+    if(!form || !status || !submit) return;
+
+    const departmentSelect = form.elements.namedItem('department_id');
+    const positionSelect = form.elements.namedItem('position_id');
+    const section = form.closest('.admin-section');
+
+    function setStatus(type, message){
+      status.className = 'admin-form-status';
+      if(type) status.classList.add(`admin-form-status-${type}`);
+      status.textContent = message;
+    }
+
+    function fillOptions(select, items, placeholder){
+      select.replaceChildren(new Option(placeholder, '', true, true));
+      select.options[0].disabled = true;
+      items.forEach(item => select.add(new Option(item.name, String(item.id))));
+      select.disabled = items.length === 0;
+    }
+
+    async function loadLookups(){
+      submit.disabled = true;
+      try{
+        const response = await fetch('../api/staff.php', {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' }
+        });
+        const result = await response.json().catch(() => ({}));
+        if(!response.ok) throw new Error(result.error || 'Не удалось загрузить подразделения и должности.');
+
+        fillOptions(departmentSelect, result.departments || [], 'Выберите подразделение');
+        fillOptions(positionSelect, result.positions || [], 'Выберите должность');
+        if(!result.departments?.length || !result.positions?.length){
+          setStatus('error', 'В базе нет доступных подразделений или должностей.');
+          return;
+        }
+        setStatus('', '');
+        submit.disabled = false;
+      }catch(error){
+        fillOptions(departmentSelect, [], 'Не удалось загрузить подразделения');
+        fillOptions(positionSelect, [], 'Не удалось загрузить должности');
+        setStatus('error', error.message || 'Не удалось загрузить данные формы.');
+        notify('error', error.message || 'Не удалось загрузить подразделения и должности.', section);
+      }
+    }
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if(submit.disabled) return;
+
+      const employeeNumber = form.elements.namedItem('employee_number').value.trim();
+      const firstName = form.elements.namedItem('first_name').value.trim();
+      const lastName = form.elements.namedItem('last_name').value.trim();
+      const patronymic = form.elements.namedItem('patronymic').value.trim();
+      const login = form.elements.namedItem('register_login').value.trim();
+      const password = form.elements.namedItem('register_password').value;
+      const passwordConfirmation = form.elements.namedItem('confirm_password').value;
+
+      if(!employeeNumber || !firstName || !lastName || !departmentSelect.value || !positionSelect.value || !login || !password || !passwordConfirmation){
+        setStatus('error', 'Заполните все обязательные поля.');
+        notify('warning', 'Заполните все обязательные поля формы сотрудника.', section);
+        return;
+      }
+      if(!/^[1-9]\d{0,9}$/.test(employeeNumber) || Number(employeeNumber) > 2147483647){
+        setStatus('error', 'Введите корректный табельный номер.');
+        return;
+      }
+      if(!/^[A-Za-z0-9._-]{3,50}$/.test(login)){
+        setStatus('error', 'Проверьте логин: 3–50 символов, латинские буквы, цифры, точка, дефис или подчёркивание.');
+        return;
+      }
+      if(password.length < 12 || new TextEncoder().encode(password).length > 72){
+        setStatus('error', 'Пароль должен содержать от 12 до 72 байт.');
+        return;
+      }
+      if(password !== passwordConfirmation){
+        setStatus('error', 'Пароли не совпадают.');
+        return;
+      }
+
+      submit.disabled = true;
+      submit.textContent = 'Добавление...';
+      setStatus('', '');
+      try{
+        const response = await fetch('../api/staff.php', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': window.StudAuth?.csrfToken || ''
+          },
+          body: JSON.stringify({
+            employee_number: employeeNumber,
+            first_name: firstName,
+            last_name: lastName,
+            patronymic,
+            department_id: departmentSelect.value,
+            position_id: positionSelect.value,
+            login,
+            password,
+            password_confirmation: passwordConfirmation
+          })
+        });
+        const result = await response.json().catch(() => ({}));
+        if(!response.ok) throw new Error(result.error || 'Не удалось добавить сотрудника.');
+
+        form.reset();
+        setStatus('success', result.message || 'Сотрудник добавлен.');
+        notify('success', result.message || 'Сотрудник успешно добавлен.', section);
+      }catch(error){
+        setStatus('error', error.message || 'Не удалось добавить сотрудника.');
+        notify('error', error.message || 'Не удалось добавить сотрудника.', section);
+      }finally{
+        submit.textContent = 'Добавить сотрудника';
+        submit.disabled = false;
+      }
+    });
+
+    loadLookups();
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     initializeEvents();
     initializeTabs();
     initializeStudentFormFeedback();
+    initializeStaffForm();
   });
 })();

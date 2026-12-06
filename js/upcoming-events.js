@@ -1,18 +1,11 @@
 (function(){
-  const storageKey = 'studEvents.events.v1';
+  const apiUrl = '../api/events.php';
 
-  function readEvents(){
-    try{
-      const events = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      return Array.isArray(events)
-        ? events.map((event, index) => ({
-          ...event,
-          id: event.id || `calendar-${event.date || 'undated'}-${index + 1}`
-        }))
-        : [];
-    }catch{
-      return [];
-    }
+  async function readEvents(){
+    const response = await fetch(apiUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    const result = await response.json().catch(() => ({}));
+    if(!response.ok) throw new Error(result.error || 'Не удалось загрузить ближайшие мероприятия.');
+    return Array.isArray(result.events) ? result.events : [];
   }
 
   function formatDate(dateValue){
@@ -23,7 +16,7 @@
     });
   }
 
-  function getUpcomingEvents(){
+  async function getUpcomingEvents(){
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const end = new Date(today);
@@ -31,7 +24,7 @@
     const startKey = toDateKey(today);
     const endKey = toDateKey(end);
 
-    return readEvents()
+    return (await readEvents())
       .filter(event => typeof event.date === 'string' && event.date >= startKey && event.date < endKey)
       .sort((first, second) => first.date.localeCompare(second.date));
   }
@@ -93,9 +86,18 @@
     }[type] || '';
   }
 
-  function renderEvents(container){
+  async function renderEvents(container){
     const fragment = document.createDocumentFragment();
-    const events = getUpcomingEvents();
+    let events;
+    try{
+      events = await getUpcomingEvents();
+    }catch{
+      const error = document.createElement('p');
+      error.className = 'upcoming-events-empty';
+      error.textContent = 'Не удалось загрузить мероприятия из базы данных';
+      container.replaceChildren(error);
+      return;
+    }
 
     if(!events.length){
       const empty = document.createElement('p');
@@ -135,7 +137,7 @@
     function openModal(event){
       event.preventDefault();
       previouslyFocused = document.activeElement;
-      renderEvents(list);
+      void renderEvents(list);
       overlay.classList.add('open');
       modal.classList.add('open');
       modal.setAttribute('aria-hidden', 'false');
@@ -146,11 +148,8 @@
     trigger.addEventListener('click', openModal);
     closeButton.addEventListener('click', closeModal);
     overlay.addEventListener('click', closeModal);
-    window.addEventListener('storage', event => {
-      if(event.key === storageKey && modal.classList.contains('open')) renderEvents(list);
-    });
     window.addEventListener('studEvents:updated', () => {
-      if(modal.classList.contains('open')) renderEvents(list);
+      if(modal.classList.contains('open')) void renderEvents(list);
     });
   });
 })();

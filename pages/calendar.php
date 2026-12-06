@@ -1,3 +1,7 @@
+<?php
+require_once __DIR__ . '/../includes/auth.php';
+stud_require_login();
+?>
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -44,21 +48,12 @@
                 Тип мероприятия
                 <select id="eventType" name="type" required>
                     <option value="" selected disabled>Выберите тип</option>
-                    <option value="Научное">Научное</option>
-                    <option value="Общественное">Общественное</option>
-                    <option value="Спортивное">Спортивное</option>
-                    <option value="Творческое">Творческое</option>
                 </select>
             </label>
             <label>
                 Уровень мероприятия
                 <select id="eventLevel" name="level" required>
                     <option value="" selected disabled>Выберите уровень</option>
-                    <option value="Университетский">Университетский</option>
-                    <option value="Городской">Городской</option>
-                    <option value="Региональный">Региональный</option>
-                    <option value="Межрегиональный">Межрегиональный</option>
-                    <option value="Всероссийский">Всероссийский</option>
                 </select>
             </label>
             <label class="date-field">
@@ -68,17 +63,24 @@
                     <button type="button" class="date-trigger" aria-label="Открыть календарь"></button>
                 </div>
             </label>
-            <label>
-                Время
-                <input type="time" id="eventTime" name="time">
-            </label>
+            <div class="event-time-range">
+                <label>
+                    Начало мероприятия
+                    <input type="text" id="eventStartTime" name="start_time" inputmode="numeric" placeholder="ЧЧ:ММ или —">
+                </label>
+                <label>
+                    Окончание мероприятия
+                    <input type="text" id="eventEndTime" name="end_time" inputmode="numeric" placeholder="ЧЧ:ММ или —">
+                </label>
+            </div>
             <label>
                 Место проведения
                 <input type="text" id="eventLocation" name="location" placeholder="Корпус, аудитория или адрес">
             </label>
             <label>
                 Кто подписывает служебные записки
-                <input type="text" id="eventSigner" name="signer" placeholder="ФИО ответственного за мероприятие">
+                <input type="text" id="eventSigner" name="signer" list="eventSignerOptions" placeholder="ФИО ответственного за мероприятие">
+                <datalist id="eventSignerOptions"></datalist>
             </label>
             <label class="event-field-wide">
                 Описание
@@ -169,8 +171,8 @@
             </div>
         </form>
     </div>
-    <script src="../js/custom-select.js?v=6"></script>
+    <script src="../js/custom-select.js?v=7"></script>
     <script src="../js/calendar-settings.js?v=1"></script>
-    <script src="../js/calendar.js?v=25"></script>
+    <script src="../js/calendar.js?v=30"></script>
 </body>
 </html>

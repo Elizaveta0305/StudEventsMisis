@@ -92,7 +92,7 @@
   }
 
   function initLogoutIconState(){
-    const logoutItem = document.querySelector('.user-dropdown a.logout-link');
+    const logoutItem = document.querySelector('.user-dropdown .logout-link');
     if(!logoutItem) return;
     const logoutIcon = logoutItem.querySelector('.dropdown-icon img');
     if(!logoutIcon) return;

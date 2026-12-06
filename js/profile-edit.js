@@ -1,14 +1,4 @@
 (function(){
-  const storageKey = 'studEvents.profile.v1';
-  const defaults = {
-    fullName: 'Розенко Елизавета Максимовна',
-    faculty: 'ФАИТ',
-    group: 'ИТ-23',
-    email: 'emr032005@mail.ru',
-    phone: '+7 (960) 621-76-28',
-    birth: '2005-03-11'
-  };
-
   const openButton = document.getElementById('profileEditButton');
   const modal = document.getElementById('profileModal');
   const overlay = document.getElementById('profileModalOverlay');
@@ -17,95 +7,68 @@
 
   const closeButton = document.getElementById('profileModalClose');
   const cancelButton = document.getElementById('profileCancel');
+  const submitButton = form.querySelector('[type="submit"]');
+  const status = document.getElementById('profileLoadStatus');
   const inputs = {
-    fullName: document.getElementById('profileFullName'),
+    lastName: document.getElementById('profileLastName'),
+    firstName: document.getElementById('profileFirstName'),
+    patronymic: document.getElementById('profilePatronymic'),
     faculty: document.getElementById('profileFaculty'),
     group: document.getElementById('profileGroup'),
     email: document.getElementById('profileEmail'),
     phone: document.getElementById('phone'),
     birth: document.getElementById('profileBirth')
   };
+  let profileData = null;
+  let faculties = [];
+  let groups = [];
 
-  function loadProfile(){
-    try{
-      const stored = JSON.parse(localStorage.getItem(storageKey) || 'null');
-      return stored && typeof stored === 'object' ? { ...defaults, ...stored } : { ...defaults };
-    }catch{
-      return { ...defaults };
-    }
+  function setStatus(message, isError = false){
+    if(!status) return;
+    status.textContent = message;
+    status.classList.toggle('is-error', isError);
+    status.hidden = !message;
   }
 
-  function saveProfile(profile){
-    try{
-      localStorage.setItem(storageKey, JSON.stringify(profile));
-      return true;
-    }catch{
-      return false;
-    }
+  function fillOptions(select, options, placeholder){
+    select.replaceChildren(new Option(placeholder, ''));
+    options.forEach(item => select.add(new Option(item.name, String(item.id))));
+    select.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  function pluralYears(age){
-    const mod10 = age % 10;
-    const mod100 = age % 100;
-    if(mod10 === 1 && mod100 !== 11) return 'год';
-    if(mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'года';
-    return 'лет';
+  function updateGroups(selectedId = ''){
+    const facultyId = inputs.faculty.value;
+    const options = groups.filter(group => String(group.facultyId) === facultyId);
+    fillOptions(inputs.group, options, 'Выберите группу');
+    inputs.group.value = String(selectedId);
+    inputs.group.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-  function calcAge(isoDate){
-    const birth = new Date(`${isoDate}T00:00:00`);
-    if(Number.isNaN(birth.getTime())) return null;
-    const today = new Date();
-    let age = today.getFullYear() - birth.getFullYear();
-    const beforeBirthday = today.getMonth() < birth.getMonth()
-      || (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate());
-    if(beforeBirthday) age -= 1;
-    return age;
-  }
-
-  function formatBirth(isoDate){
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate || '');
-    if(!match) return '';
-    const age = calcAge(isoDate);
-    const base = `${match[3]}.${match[2]}.${match[1]}`;
-    return age === null ? base : `${base} (${age} ${pluralYears(age)})`;
-  }
-
-  function shortName(fullName){
-    const parts = fullName.trim().split(/\s+/).filter(Boolean);
-    if(!parts.length) return '';
-    const initials = parts.slice(1, 3).map(part => `${part.charAt(0).toUpperCase()}.`).join('');
-    return initials ? `${parts[0]} ${initials}` : parts[0];
-  }
-
-  function render(profile){
-    document.querySelectorAll('[data-profile-field]').forEach(element => {
-      const field = element.dataset.profileField;
-      element.textContent = field === 'birth' ? formatBirth(profile.birth) : profile[field];
-    });
-
-    const avatar = document.querySelector('[data-profile-avatar]');
-    if(avatar) avatar.textContent = (profile.fullName.trim().split(/\s+/)[1] || profile.fullName).charAt(0).toUpperCase();
-
-    const headerName = document.querySelector('[data-user-name]');
-    if(headerName) headerName.textContent = shortName(profile.fullName);
-  }
-
-  function fillForm(profile){
-    inputs.fullName.value = profile.fullName;
-    inputs.group.value = profile.group;
-    inputs.email.value = profile.email;
-    inputs.phone.value = profile.phone;
-    inputs.birth.value = profile.birth;
-    inputs.faculty.value = profile.faculty;
+  function setProfile(data){
+    profileData = data.profile;
+    faculties = data.faculties || [];
+    groups = data.groups || [];
+    fillOptions(inputs.faculty, faculties, 'Выберите факультет');
+    inputs.faculty.value = String(profileData.facultyId);
     inputs.faculty.dispatchEvent(new Event('change', { bubbles: true }));
+    updateGroups(profileData.groupId);
+    openButton.disabled = false;
   }
 
   function openModal(){
-    fillForm(loadProfile());
+    if(!profileData || !window.StudProfile) return;
+    inputs.lastName.value = profileData.lastName || '';
+    inputs.firstName.value = profileData.firstName || '';
+    inputs.patronymic.value = profileData.patronymic || '';
+    inputs.email.value = profileData.email || '';
+    inputs.phone.value = profileData.phone || '';
+    inputs.birth.value = profileData.birth || '';
+    inputs.faculty.value = String(profileData.facultyId);
+    inputs.faculty.dispatchEvent(new Event('change', { bubbles: true }));
+    updateGroups(profileData.groupId);
     overlay.classList.add('open');
     modal.classList.add('open');
-    inputs.fullName.focus();
+    inputs.lastName.focus();
   }
 
   function closeModal(){
@@ -115,49 +78,73 @@
   }
 
   function validate(values){
-    if(values.fullName.split(/\s+/).filter(Boolean).length < 2) return 'Укажите фамилию и имя полностью.';
-    if(!values.group) return 'Укажите учебную группу.';
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(values.email)) return 'Проверьте адрес электронной почты.';
-    if(values.phone.replace(/\D/g, '').length < 11) return 'Введите телефон полностью.';
-    if(!values.birth) return 'Укажите дату рождения.';
-    const age = calcAge(values.birth);
-    if(age === null || age < 14 || age > 100) return 'Проверьте дату рождения.';
+    if(!values.lastName || !values.firstName) return 'Укажите фамилию и имя.';
+    if(!values.facultyId || !values.groupId) return 'Выберите факультет и группу.';
+    if(values.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(values.email)) return 'Проверьте адрес электронной почты.';
+    if(values.phone && !/^[0-9+()\-\s]{1,20}$/.test(values.phone)) return 'Проверьте номер телефона.';
     return '';
   }
 
-  form.addEventListener('submit', event => {
+  async function submit(event){
     event.preventDefault();
-
     const values = {
-      fullName: inputs.fullName.value.trim().replace(/\s+/g, ' '),
-      faculty: inputs.faculty.value,
-      group: inputs.group.value.trim(),
+      lastName: inputs.lastName.value.trim(),
+      firstName: inputs.firstName.value.trim(),
+      patronymic: inputs.patronymic.value.trim(),
+      facultyId: inputs.faculty.value,
+      groupId: inputs.group.value,
       email: inputs.email.value.trim(),
       phone: inputs.phone.value.trim(),
       birth: inputs.birth.value
     };
-
     const problem = validate(values);
     if(problem){
       window.showOperationFeedback?.('warning', problem, modal);
       return;
     }
 
-    if(!saveProfile(values)){
-      window.showOperationFeedback?.('error', 'Не удалось сохранить профиль в этом браузере.', modal);
-      return;
+    submitButton.disabled = true;
+    try{
+      const response = await fetch('../api/profile.php', {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-CSRF-Token': window.StudAuth?.csrfToken || ''
+        },
+        body: JSON.stringify(values)
+      });
+      const result = await response.json();
+      if(!response.ok) throw new Error(result.error || 'Не удалось сохранить профиль.');
+
+      closeModal();
+      setStatus('Данные профиля обновлены.');
+      window.showOperationFeedback?.('success', result.message || 'Данные профиля обновлены.');
+      const refreshed = await fetch('../api/profile.php', {
+        headers: { Accept: 'application/json' },
+        credentials: 'same-origin'
+      });
+      const data = await refreshed.json();
+      if(!refreshed.ok) throw new Error(data.error || 'Данные сохранены, но не удалось обновить профиль на странице.');
+      window.StudProfile = data;
+      window.dispatchEvent(new CustomEvent('studprofile:loaded', { detail: data }));
+    }catch(error){
+      window.showOperationFeedback?.('error', error.message || 'Не удалось сохранить профиль.', modal);
+    }finally{
+      submitButton.disabled = false;
     }
+  }
 
-    render(values);
-    closeModal();
-    window.showOperationFeedback?.('success', 'Данные профиля обновлены.');
-  });
-
+  openButton.disabled = true;
+  window.addEventListener('studprofile:loaded', event => setProfile(event.detail));
+  window.addEventListener('studprofile:error', () => { openButton.disabled = true; });
+  inputs.faculty.addEventListener('change', () => updateGroups());
   openButton.addEventListener('click', openModal);
+  form.addEventListener('submit', submit);
   [closeButton, cancelButton, overlay].forEach(element => element?.addEventListener('click', closeModal));
   document.addEventListener('keydown', event => {
     if(event.key === 'Escape' && modal.classList.contains('open') && !document.querySelector('.custom-select.open')) closeModal();
   });
-
-  render(loadProfile());
+  if(window.StudProfile) setProfile(window.StudProfile);
 })();

@@ -4,8 +4,8 @@
 @import "base.css";
 @import "header.css";
 @import "buttons.css";
-@import "auth.css";
-@import "pages/calendar.css?v=20";
+@import url("auth.css?v=1");
+@import "pages/calendar.css?v=23";
 @import "pages/profile.css?v=10";
 @import "pages/notices.css?v=1";
 @import "footer.css";

@@ -31,13 +31,11 @@
                         <a href="./profile.php"><span>Личный кабинет</span><span class="dropdown-icon"><img src="../assets/ui/id_page.svg" alt=""></span></a>
                         <?php endif; ?>
                         <a href="./settings.php"><span>Настройки</span><span class="dropdown-icon"><img src="../assets/ui/settings.svg" alt=""></span></a>
-                        <a href="#" class="logout-link"><span>Выйти</span><span class="dropdown-icon"><img src="../assets/ui/logout.svg" alt=""></span></a>
-                        <div class="user-role-switch" role="group" aria-label="Роль для демонстрации">
-                            <span class="user-role-switch-title">Роль</span>
-                            <?php foreach (STUD_ROLES as $roleKey => $roleData): ?>
-                            <a href="?<?= htmlspecialchars(http_build_query(array_merge($_GET, ['as' => $roleKey])), ENT_QUOTES, 'UTF-8') ?>" class="user-role-option<?= $roleKey === $studRole ? ' is-active' : '' ?>"><?= htmlspecialchars($roleData['label'], ENT_QUOTES, 'UTF-8') ?></a>
-                            <?php endforeach; ?>
-                        </div>
+                        <form class="logout-form" action="../api/auth.php" method="post">
+                            <input type="hidden" name="auth_action" value="logout">
+                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(stud_csrf_token(), ENT_QUOTES, 'UTF-8') ?>">
+                            <button type="submit" class="logout-link"><span>Выйти</span><span class="dropdown-icon"><img src="../assets/ui/logout.svg" alt=""></span></button>
+                        </form>
                     </div>
                 </div>
             </span>
@@ -63,12 +61,16 @@
 <script>
 window.StudAuth = {
     role: <?= json_encode($studRole) ?>,
+    userId: <?= json_encode((int)($authUser['id'] ?? 0)) ?>,
+    fullName: <?= json_encode($studUser['name'] ?? '') ?>,
     permissions: <?= json_encode($studUser['permissions']) ?>,
+    csrfToken: <?= json_encode(stud_csrf_token()) ?>,
     can: function(permission){ return this.permissions.indexOf(permission) !== -1; }
 };
 </script>
 <script src="../js/ui.js"></script>
+<script src="../js/password-visibility.js?v=1"></script>
 <script src="../js/confirm-dialog.js?v=1"></script>
 <script src="../js/notices.js?v=1"></script>
-<script src="../js/upcoming-events.js"></script>
+<script src="../js/upcoming-events.js?v=2"></script>
 <script src="../js/nav.js"></script>

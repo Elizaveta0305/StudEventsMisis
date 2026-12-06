@@ -8,8 +8,8 @@ stud_require('admin');
     <meta charset="UTF-8">
     <title>Админ-панель</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="stylesheet" href="../css/style.css?v=10">
-    <link rel="stylesheet" href="../css/pages/admin.css?v=11">
+    <link rel="stylesheet" href="../css/style.css?v=11">
+    <link rel="stylesheet" href="../css/pages/admin.css?v=15">
     <link rel="icon" type="image/x-icon" href="../assets/logo/favicon.svg">
 </head>
 <body>
@@ -134,43 +134,52 @@ stud_require('admin');
                     </div>
                 </div>
 
-                <form class="admin-form" aria-label="Данные нового сотрудника">
+                <form class="admin-form" id="adminStaffForm" aria-label="Данные нового сотрудника" novalidate>
                     <div class="admin-form-grid">
                         <label class="admin-field">
+                            <span>Табельный номер</span>
+                            <input type="number" name="employee_number" min="1" max="2147483647" step="1" required>
+                        </label>
+                        <label class="admin-field">
                             <span>Имя</span>
-                            <input type="text" name="first_name" required>
+                            <input type="text" name="first_name" maxlength="100" required>
                         </label>
                         <label class="admin-field">
                             <span>Фамилия</span>
-                            <input type="text" name="last_name" required>
+                            <input type="text" name="last_name" maxlength="100" required>
                         </label>
                         <label class="admin-field">
                             <span>Отчество</span>
-                            <input type="text" name="patronymic">
+                            <input type="text" name="patronymic" maxlength="100">
                         </label>
                         <label class="admin-field">
                             <span>Подразделение</span>
-                            <input type="text" name="staff_department" placeholder="Факультет или отдел" required>
+                            <select name="department_id" required>
+                                <option value="" selected disabled>Загрузка подразделений...</option>
+                            </select>
                         </label>
                         <label class="admin-field">
                             <span>Должность</span>
-                            <input type="text" name="staff_position" placeholder="Должность сотрудника">
+                            <select name="position_id" required>
+                                <option value="" selected disabled>Загрузка должностей...</option>
+                            </select>
                         </label>
                         <label class="admin-field">
                             <span>Логин</span>
-                            <input type="text" name="register_login" required>
+                            <input type="text" name="register_login" minlength="3" maxlength="50" autocomplete="username" required>
                         </label>
                         <label class="admin-field">
                             <span>Пароль</span>
-                            <input type="password" name="register_password" required>
+                            <input type="password" name="register_password" minlength="12" maxlength="72" autocomplete="new-password" required>
                         </label>
                         <label class="admin-field">
                             <span>Повторите пароль</span>
-                            <input type="password" name="confirm_password" required>
+                            <input type="password" name="confirm_password" minlength="12" maxlength="72" autocomplete="new-password" required>
                         </label>
                     </div>
                     <div class="admin-form-actions">
-                        <button class="admin-button admin-button-secondary" type="button">Добавить сотрудника</button>
+                        <span class="admin-form-status" id="adminStaffStatus" role="status" aria-live="polite"></span>
+                        <button class="admin-button admin-button-secondary" id="adminStaffSubmit" type="submit">Добавить сотрудника</button>
                     </div>
                 </form>
             </section>
@@ -215,7 +224,7 @@ stud_require('admin');
                                 <option value="Университетский">Университетский</option>
                                 <option value="Городской">Городской</option>
                                 <option value="Региональный">Региональный</option>
-                                <option value="Межрегиональный">Межрегиональный</option>
+                                <option value="Международный">Международный</option>
                                 <option value="Всероссийский">Всероссийский</option>
                             </select>
                             <small class="admin-field-error" data-error-for="level" hidden></small>
@@ -240,17 +249,23 @@ stud_require('admin');
                             <small class="admin-field-error" data-error-for="date" hidden></small>
                             <small class="admin-document-hint" id="adminDateHint" hidden></small>
                         </div>
-                        <div class="admin-field">
-                            <label for="adminEventTime">Время начала</label>
-                            <input type="time" id="adminEventTime" name="event_time">
+                        <div class="admin-time-range">
+                            <div class="admin-field">
+                                <label for="adminEventStartTime">Начало мероприятия</label>
+                                <input type="text" id="adminEventStartTime" name="event_start_time" inputmode="numeric" placeholder="ЧЧ:ММ или —">
+                            </div>
+                            <div class="admin-field">
+                                <label for="adminEventEndTime">Окончание мероприятия</label>
+                                <input type="text" id="adminEventEndTime" name="event_end_time" inputmode="numeric" placeholder="ЧЧ:ММ или —">
+                            </div>
                         </div>
                         <div class="admin-field">
                             <label for="adminEventLocation">Место проведения</label>
                             <input type="text" id="adminEventLocation" name="event_location" placeholder="Корпус, аудитория или адрес" autocomplete="off">
                         </div>
                         <div class="admin-field">
-                            <label for="adminEventSigner">Кто подписывает служебные записки</label>
-                            <input type="text" id="adminEventSigner" name="event_signer" list="adminSignerList" placeholder="ФИО ответственного" autocomplete="off">
+                            <label for="adminEventSigner">Кто подписывает служебные записки <span class="admin-required" aria-hidden="true">*</span></label>
+                            <input type="text" id="adminEventSigner" name="event_signer" list="adminSignerList" placeholder="ФИО ответственного" autocomplete="off" required>
                             <datalist id="adminSignerList"></datalist>
                         </div>
                     </div>
@@ -270,10 +285,6 @@ stud_require('admin');
                         <div class="admin-field">
                             <span id="adminParticipantsLabel">Участники</span>
                             <div data-people-role="participants" data-label-id="adminParticipantsLabel" data-placeholder="Найти студента"></div>
-                        </div>
-                        <div class="admin-field">
-                            <span id="adminStaffLabel">Ответственные сотрудники</span>
-                            <div data-people-role="staff" data-label-id="adminStaffLabel" data-placeholder="Найти сотрудника"></div>
                         </div>
                     </div>
                 </fieldset>
@@ -315,6 +326,6 @@ stud_require('admin');
 
     <?php include '../includes/footer.php'; ?>
     <script src="../js/custom-select.js?v=4"></script>
-    <script src="../js/admin.js?v=10"></script>
+    <script src="../js/admin.js?v=14"></script>
 </body>
 </html>

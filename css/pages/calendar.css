@@ -339,6 +339,15 @@
     grid-template-columns:repeat(2,minmax(0,1fr));
     gap:16px;
 }
+.event-time-range{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:10px;
+    align-self:end;
+}
+.event-time-range label{
+    min-width:0;
+}
 .event-field-wide{
     grid-column:1 / -1;
 }
@@ -605,6 +614,9 @@
 .student-directory-status-warning{
     color:var(--color-warning);
 }
+.student-directory-status-error{
+    color:var(--color-error);
+}
 .event-cover-preview{
     display:grid;
     gap:7px;
@@ -754,6 +766,7 @@
     .calendar-day{ min-height:110px; }
     .event-form-grid,
     .event-role-fields{ grid-template-columns:1fr; }
+    .event-time-range{ grid-template-columns:repeat(2,minmax(0,1fr)); }
     .event-field-wide,
     .event-role-fields > p{ grid-column:auto; }
     .event-modal{ padding:20px; }

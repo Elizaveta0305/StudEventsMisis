@@ -32,6 +32,20 @@
 
     select.parentNode.insertBefore(wrapper, select);
     wrapper.append(select, trigger, menu);
+    const fieldLabel = select.closest('label');
+    if(fieldLabel){
+      const labelCopy = fieldLabel.cloneNode(true);
+      labelCopy.querySelector('.custom-select')?.remove();
+      const accessibleName = labelCopy.textContent.trim().replace(/\s+/g, ' ');
+      if(accessibleName){
+        trigger.setAttribute('aria-label', accessibleName);
+      }
+      fieldLabel.addEventListener('click', event => {
+        if(!wrapper.contains(event.target)){
+          event.preventDefault();
+        }
+      });
+    }
     select.classList.add('custom-select-native');
     select.tabIndex = -1;
     select.setAttribute('aria-hidden', 'true');
@@ -55,6 +69,7 @@
 
     function sync(){
       label.textContent = select.selectedOptions[0]?.textContent || '';
+      trigger.disabled = select.disabled;
       menu.replaceChildren();
       Array.from(select.options).forEach((option, index) => {
         const item = document.createElement('button');
@@ -124,7 +139,7 @@
 
   function initGroupSearch(){
     const input = document.getElementById('group');
-    if(!input) return;
+    if(!(input instanceof HTMLInputElement)) return;
 
     const wrap = document.createElement('div');
     wrap.className = 'group-search';

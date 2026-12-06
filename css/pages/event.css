@@ -477,6 +477,9 @@
     color:var(--color-muted);
     font-size:11px;
 }
+.event-role-editor-footer .event-role-editor-hint-error{
+    color:var(--color-error);
+}
 .event-role-mode-toggle{
     flex:0 0 auto;
     padding:5px 0;

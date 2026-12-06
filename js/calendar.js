@@ -1,46 +1,36 @@
 (function(){
-  const storageKey = 'studEvents.events.v1';
-  const studentDirectory = [
-    'Александра Иванова',
-    'Михаил Петров',
-    'Елизавета Розенко',
-    'Даниил Смирнов',
-    'Мария Кузнецова'
-  ];
+  const apiUrl = '../api/events.php';
+  const studentDirectory = [];
 
   function can(permission){
     return Boolean(window.StudAuth && window.StudAuth.can(permission));
   }
 
-  let events = loadEvents();
-
-  events.forEach(event => {
-    const existingRoles = event.roles || event.studentsByRole || {};
-    Object.values(existingRoles).flat().forEach(student => {
-      if(student?.name && !studentDirectory.some(name => name.toLocaleLowerCase('ru') === student.name.trim().toLocaleLowerCase('ru'))){
-        studentDirectory.push(student.name.trim());
-      }
-    });
-  });
-
+  let events = [];
   const fallbackSettings = { weekStart: 'mon', timeFormat: '24', showTime: true, showPlace: true, hiddenTypes: [] };
   let settings = getSettings();
   let current = new Date();
   current = new Date(current.getFullYear(), current.getMonth(), 1);
   let calendarContainer = null;
 
-  function loadEvents(){
-    try{
-      const storedEvents = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      return Array.isArray(storedEvents)
-        ? storedEvents.map((event, index) => ({
-          ...event,
-          id: event.id || `calendar-${event.date || 'undated'}-${index + 1}`
-        }))
-        : [];
-    }catch{
-      return [];
-    }
+  async function requestEvents(method = 'GET', body = null, id = null, resource = ''){
+    const url = new URL(apiUrl, window.location.href);
+    if(id !== null) url.searchParams.set('id', id);
+    if(resource) url.searchParams.set('resource', resource);
+
+    const headers = { Accept: 'application/json' };
+    if(body !== null) headers['Content-Type'] = 'application/json';
+    if(method !== 'GET') headers['X-CSRF-Token'] = window.StudAuth?.csrfToken || '';
+
+    const response = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body: body === null ? undefined : JSON.stringify(body)
+    });
+    const result = await response.json().catch(() => ({}));
+    if(!response.ok) throw new Error(result.error || 'Не удалось выполнить запрос к мероприятиям.');
+    return result;
   }
 
   function formatDateKey(year, month, day){
@@ -50,15 +40,6 @@
   function getTodayKey(){
     const today = new Date();
     return formatDateKey(today.getFullYear(), today.getMonth(), today.getDate());
-  }
-
-  function persistEvents(){
-    try{
-      localStorage.setItem(storageKey, JSON.stringify(events));
-      return true;
-    }catch{
-      return false;
-    }
   }
 
   function getSettings(){
@@ -71,6 +52,17 @@
     const hours = Number(match[1]);
     const suffix = hours >= 12 ? 'PM' : 'AM';
     return `${hours % 12 || 12}:${match[2]} ${suffix}`;
+  }
+
+  function normalizeTimeValue(value){
+    const time = String(value || '').trim();
+    return /^[-–—−]$/.test(time) ? '' : time;
+  }
+
+  function formatTimeRange(event){
+    const start = normalizeTimeValue(event.startTime ?? event.time);
+    const end = normalizeTimeValue(event.endTime);
+    return `${start ? formatTime(start) : 'Не указано'} — ${end ? formatTime(end) : 'Не указано'}`;
   }
 
   function capitalizeLabel(text){
@@ -116,7 +108,7 @@
     if(settings.showTime || settings.showPlace){
       const description = document.createElement('p');
       const eventDetails = [
-        settings.showTime ? formatTime(event.time) : '',
+        settings.showTime ? formatTimeRange(event) : '',
         settings.showPlace ? event.location : ''
       ].filter(Boolean);
 
@@ -147,10 +139,9 @@
   async function deleteEvent(id){
     if(!can('delete_event')) return;
 
-    const index = events.findIndex(event => event.id === id);
-    if(index < 0) return;
+    const target = events.find(event => String(event.id) === String(id));
+    if(!target) return;
 
-    const target = events[index];
     const confirmed = await window.StudDialog.confirm({
       title: 'Удалить мероприятие?',
       text: `Мероприятие «${target.title || 'Мероприятие'}» будет удалено из календаря. Это действие нельзя отменить.`,
@@ -159,17 +150,14 @@
 
     if(!confirmed) return;
 
-    const currentIndex = events.findIndex(event => event.id === id);
-    if(currentIndex < 0) return;
-
-    const [removed] = events.splice(currentIndex, 1);
-
-    if(!persistEvents()){
-      events.splice(currentIndex, 0, removed);
-      window.showOperationFeedback?.('error', 'Не удалось удалить мероприятие в этом браузере.');
+    try{
+      await requestEvents('DELETE', null, id);
+    }catch(error){
+      window.showOperationFeedback?.('error', error.message);
       return;
     }
 
+    events = events.filter(event => String(event.id) !== String(id));
     window.dispatchEvent(new CustomEvent('studEvents:updated'));
     build();
     window.showOperationFeedback?.('success', 'Мероприятие удалено.');
@@ -441,29 +429,28 @@
     form.dispatchEvent(new CustomEvent('calendar:reset'));
   }
 
-  function moveEvent(id, dateKey){
+  async function moveEvent(id, dateKey){
     if(!can('edit_event')) return false;
-    const index = events.findIndex(event => event.id === id);
+    const index = events.findIndex(event => String(event.id) === String(id));
     if(index < 0) return false;
 
     const previous = events[index];
     if(previous.date === dateKey) return false;
 
-    const moved = { ...previous, date: dateKey };
-    if('dateISO' in previous) moved.dateISO = dateKey;
-
-    events[index] = moved;
-
-    if(!persistEvents()){
-      events[index] = previous;
-      window.showOperationFeedback?.('error', 'Не удалось сохранить перенос в этом браузере.');
+    let updated;
+    try{
+      const result = await requestEvents('PATCH', { date: dateKey }, id);
+      updated = result.event;
+    }catch(error){
+      window.showOperationFeedback?.('error', error.message);
       return false;
     }
 
+    events[index] = updated;
     window.dispatchEvent(new CustomEvent('studEvents:updated'));
     build();
 
-    const movedCard = calendarContainer.querySelector(`.calendar-day .event-card[data-event-id="${CSS.escape(id)}"]`);
+    const movedCard = calendarContainer.querySelector(`.calendar-day .event-card[data-event-id="${CSS.escape(String(id))}"]`);
 
     if(movedCard){
       movedCard.classList.add('just-moved');
@@ -670,13 +657,55 @@
     }, { passive: false });
   }
 
-  function init(selector){
+  async function init(selector){
     const el = document.querySelector(selector);
     if(!el) return;
 
     calendarContainer = el;
-    build();
     setupDragAndDrop();
+    calendarContainer.setAttribute('aria-busy', 'true');
+    try{
+      const [eventsResult, directoryResult] = await Promise.all([
+        requestEvents(),
+        can('create_event') ? requestEvents('GET', null, null, 'directory') : Promise.resolve({ students: [] })
+      ]);
+      events = Array.isArray(eventsResult.events) ? eventsResult.events : [];
+      studentDirectory.splice(0, studentDirectory.length, ...(directoryResult.students || []).map(person => person.name));
+      [
+        ['eventType', directoryResult.eventTypes, 'Выберите тип'],
+        ['eventLevel', directoryResult.eventLevels, 'Выберите уровень']
+      ].forEach(([selectId, options, placeholder]) => {
+        const select = document.getElementById(selectId);
+        if(!select) return;
+        const firstOption = document.createElement('option');
+        firstOption.value = '';
+        firstOption.textContent = placeholder;
+        firstOption.disabled = true;
+        firstOption.defaultSelected = true;
+        firstOption.selected = true;
+        select.replaceChildren(firstOption, ...(options || []).map(item => {
+          const option = document.createElement('option');
+          option.value = item.name;
+          option.textContent = item.name;
+          return option;
+        }));
+        select.selectedIndex = 0;
+      });
+      const signerList = document.getElementById('eventSignerOptions');
+      if(signerList){
+        signerList.replaceChildren(...(directoryResult.staff || []).map(person => {
+          const option = document.createElement('option');
+          option.value = person.name;
+          return option;
+        }));
+      }
+      build();
+    }catch(error){
+      build();
+      window.showOperationFeedback?.('error', error.message || 'Не удалось загрузить мероприятия из базы данных.');
+    }finally{
+      calendarContainer.removeAttribute('aria-busy');
+    }
   }
 
   window.SimpleCalendar = {
@@ -689,26 +718,22 @@
     },
 
     formatDateKey,
+    normalizeTimeValue,
     moveEvent,
 
-    addEvent(event){
+    async addEvent(event){
       if(!can('create_event')) return null;
-      const savedEvent = {
-        ...event,
-        id: event.id || `calendar-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
-      };
-
-      events.push(savedEvent);
-
-      if(!persistEvents()){
-        events.pop();
+      try{
+        const result = await requestEvents('POST', event);
+        const savedEvent = result.event;
+        events.push(savedEvent);
+        window.dispatchEvent(new CustomEvent('studEvents:updated'));
+        build();
+        return savedEvent;
+      }catch(error){
+        window.showOperationFeedback?.('error', error.message || 'Не удалось сохранить мероприятие в базе данных.');
         return null;
       }
-
-      window.dispatchEvent(new CustomEvent('studEvents:updated'));
-      build();
-
-      return savedEvent;
     }
   };
 })();
@@ -763,6 +788,11 @@ document.addEventListener('DOMContentLoaded', function(){
     let orderFileData = null;
 
     const rolePickers = new Map();
+    const roleLabels = {
+      organizers: 'Организаторы',
+      volunteers: 'Волонтёры',
+      participants: 'Участники'
+    };
     const formatDateKey = SimpleCalendar.formatDateKey;
 
     const today = new Date();
@@ -832,11 +862,34 @@ document.addEventListener('DOMContentLoaded', function(){
       return name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');
     }
 
-    function updateStudentStatus(names, status, partial = false){
+    function findStudentRoleConflict(name, currentRole){
+      const normalizedName = normalizeStudentName(name);
+      for(const [role, picker] of rolePickers){
+        if(role === currentRole) continue;
+        const duplicate = picker.getStudents().find(person => normalizeStudentName(person.name) === normalizedName);
+        if(duplicate) return { name: duplicate.name, role };
+      }
+      return null;
+    }
+
+    function updateStudentStatus(names, status, partial = false, currentRole = ''){
       status.className = 'student-directory-status';
 
       if(!names.length){
         status.textContent = 'Введите фамилию для поиска.';
+        return;
+      }
+
+      const conflicts = names
+        .map(name => findStudentRoleConflict(name, currentRole))
+        .filter(Boolean);
+      if(conflicts.length){
+        const details = [...new Map(conflicts.map(conflict => [
+          normalizeStudentName(conflict.name),
+          `${conflict.name} уже выбран(а): ${roleLabels[conflict.role]}.`
+        ])).values()];
+        status.classList.add('student-directory-status-error');
+        status.textContent = `Один студент не может занимать разные роли. ${details.join(' ')}`;
         return;
       }
 
@@ -905,7 +958,7 @@ document.addEventListener('DOMContentLoaded', function(){
           remove.addEventListener('click', () => {
             selected.splice(index, 1);
             renderSelected();
-            updateStudentStatus(selected.map(person => person.name), status);
+            updateStudentStatus(selected.map(person => person.name), status, false, role);
           });
 
           item.append(name, remove);
@@ -919,7 +972,7 @@ document.addEventListener('DOMContentLoaded', function(){
 
         if(!query){
           suggestions.hidden = true;
-          updateStudentStatus(selected.map(person => person.name), status);
+          updateStudentStatus(selected.map(person => person.name), status, false, role);
           return;
         }
 
@@ -939,6 +992,15 @@ document.addEventListener('DOMContentLoaded', function(){
             option.addEventListener('mousedown', event => event.preventDefault());
 
             option.addEventListener('click', () => {
+              const conflict = findStudentRoleConflict(name, role);
+              if(conflict){
+                status.className = 'student-directory-status student-directory-status-error';
+                status.textContent = `${name} уже выбран(а) в роли «${roleLabels[conflict.role]}». Назначьте студенту только одну роль.`;
+                suggestions.hidden = true;
+                search.focus();
+                return;
+              }
+
               if(!selected.some(person => normalizeStudentName(person.name) === normalizeStudentName(name))){
                 selected.push(makeStudent(name));
                 renderSelected();
@@ -946,7 +1008,7 @@ document.addEventListener('DOMContentLoaded', function(){
 
               search.value = '';
               suggestions.hidden = true;
-              updateStudentStatus(selected.map(person => person.name), status);
+              updateStudentStatus(selected.map(person => person.name), status, false, role);
               search.focus();
             });
 
@@ -954,7 +1016,7 @@ document.addEventListener('DOMContentLoaded', function(){
           });
 
           suggestions.hidden = false;
-          updateStudentStatus([query], status, true);
+          updateStudentStatus([query], status, true, role);
         }else{
           const emptyOption = document.createElement('p');
           emptyOption.className = 'calendar-student-suggestions-empty';
@@ -987,7 +1049,7 @@ document.addEventListener('DOMContentLoaded', function(){
         }
 
         search.value = '';
-        updateStudentStatus(selected.map(person => person.name), status);
+        updateStudentStatus(selected.map(person => person.name), status, false, role);
       }
 
       search.addEventListener('input', renderSuggestions);
@@ -1007,7 +1069,7 @@ document.addEventListener('DOMContentLoaded', function(){
       });
 
       bulkInput.addEventListener('input', () => {
-        updateStudentStatus(parseRoleNames(bulkInput.value), status);
+        updateStudentStatus(parseRoleNames(bulkInput.value), status, false, role);
       });
 
       bulkMode.addEventListener('toggle', () => {
@@ -1015,13 +1077,13 @@ document.addEventListener('DOMContentLoaded', function(){
           mode = 'bulk';
           bulkInput.value = selected.map(person => person.name).join('\n');
           singleEntry.hidden = true;
-          updateStudentStatus(parseRoleNames(bulkInput.value), status);
+          updateStudentStatus(parseRoleNames(bulkInput.value), status, false, role);
         }else if(mode === 'bulk'){
           mode = 'single';
           selected = parseRoleNames(bulkInput.value).map(makeStudent);
           singleEntry.hidden = false;
           renderSelected();
-          updateStudentStatus(selected.map(person => person.name), status);
+          updateStudentStatus(selected.map(person => person.name), status, false, role);
         }
       });
 
@@ -1038,7 +1100,7 @@ document.addEventListener('DOMContentLoaded', function(){
         bulkMode.open = false;
         singleEntry.hidden = false;
         renderSelected();
-        updateStudentStatus([], status);
+        updateStudentStatus([], status, false, role);
       };
 
       renderSelected();
@@ -1048,6 +1110,14 @@ document.addEventListener('DOMContentLoaded', function(){
     ['organizers', 'volunteers', 'participants'].forEach(setupRolePicker);
 
     function resetDraft(){
+      ['eventType', 'eventLevel'].forEach(selectId => {
+        const select = document.getElementById(selectId);
+        if(select){
+          select.selectedIndex = 0;
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+
       coverData = '';
       coverInput.value = '';
       coverPreview.hidden = true;
@@ -1059,8 +1129,6 @@ document.addEventListener('DOMContentLoaded', function(){
       descriptionInput.disabled = false;
 
       rolePickers.forEach(picker => picker.resetPicker());
-
-      document.getElementById('eventType').dispatchEvent(new Event('change', { bubbles: true }));
     }
 
     eventForm.addEventListener('calendar:reset', resetDraft);
@@ -1146,11 +1214,10 @@ document.addEventListener('DOMContentLoaded', function(){
 
     orderPreviewRemove?.addEventListener('click', resetOrderField);
 
-    function saveEvent(eventData){
-      const savedEvent = SimpleCalendar.addEvent(eventData);
+    async function saveEvent(eventData){
+      const savedEvent = await SimpleCalendar.addEvent(eventData);
 
       if(!savedEvent){
-        window.showOperationFeedback?.('error', 'Не удалось сохранить мероприятие. Возможно, превышен лимит хранилища браузера. Попробуйте прикрепить файл меньшего размера.', document.getElementById('eventModal'));
         return false;
       }
 
@@ -1167,7 +1234,8 @@ document.addEventListener('DOMContentLoaded', function(){
       const type = document.getElementById('eventType').value;
       const level = document.getElementById('eventLevel').value;
       const date = document.getElementById('eventDate').value;
-      const time = document.getElementById('eventTime').value;
+      const startTime = SimpleCalendar.normalizeTimeValue(document.getElementById('eventStartTime').value);
+      const endTime = SimpleCalendar.normalizeTimeValue(document.getElementById('eventEndTime').value);
       const location = document.getElementById('eventLocation').value.trim();
       const signer = document.getElementById('eventSigner').value.trim();
       const description = document.getElementById('eventDescription').value.trim();
@@ -1181,6 +1249,34 @@ document.addEventListener('DOMContentLoaded', function(){
         return;
       }
 
+      const rolesForValidation = {
+        organizers: rolePickers.get('organizers').getStudents(),
+        volunteers: rolePickers.get('volunteers').getStudents(),
+        participants: rolePickers.get('participants').getStudents()
+      };
+      const assignedRoles = new Map();
+      const conflictingNames = [];
+      Object.entries(rolesForValidation).forEach(([role, people]) => {
+        people.forEach(person => {
+          const key = normalizeStudentName(person.name);
+          if(assignedRoles.has(key) && assignedRoles.get(key) !== role){
+            conflictingNames.push(person.name);
+          }else{
+            assignedRoles.set(key, role);
+          }
+        });
+      });
+
+      if(conflictingNames.length){
+        const uniqueNames = [...new Set(conflictingNames)];
+        window.showOperationFeedback?.(
+          'error',
+          `У каждого студента может быть только одна роль в мероприятии: ${uniqueNames.join(', ')}.`,
+          document.getElementById('eventModal')
+        );
+        return;
+      }
+
       eventForm.dataset.saving = 'true';
 
       try{
@@ -1189,7 +1285,9 @@ document.addEventListener('DOMContentLoaded', function(){
           type,
           level,
           date,
-          time,
+          startTime,
+          endTime,
+          time: startTime,
           location,
           signer,
           cover: coverData,
@@ -1233,7 +1331,7 @@ document.addEventListener('DOMContentLoaded', function(){
           };
         }
 
-        saveEvent(eventData);
+        await saveEvent(eventData);
       }catch(error){
         window.showOperationFeedback?.('error', error?.message || 'Не удалось прочитать прикреплённый файл.', document.getElementById('eventModal'));
       }finally{

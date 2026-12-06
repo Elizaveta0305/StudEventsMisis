@@ -2,7 +2,6 @@
   const documentEl = document.getElementById('noticeDocument');
   if(!documentEl || !window.StudNotices) return;
 
-  const eventsKey = 'studEvents.events.v1';
   const profileKey = 'studEvents.profile.v1';
   const defaultName = 'Розенко Елизавета Максимовна';
   const roleLabels = { organizers: 'Организатор', volunteers: 'Волонтёр', participants: 'Участник' };
@@ -28,7 +27,7 @@
   }
 
   function currentStudentName(){
-    return readJson(profileKey, {}).fullName || defaultName;
+    return window.StudAuth?.fullName || readJson(profileKey, {}).fullName || defaultName;
   }
 
   function nameTokens(name){
@@ -41,11 +40,10 @@
     return tokens.length >= 2 && tokens.every(token => full.includes(token));
   }
 
-  function collectStudentEvents(fullName){
-    const events = readJson(eventsKey, []);
+  function collectStudentEvents(fullName, events){
     const rows = [];
 
-    (Array.isArray(events) ? events : []).forEach(event => {
+    events.forEach(event => {
       const roles = event.roles || event.studentsByRole || {};
       const found = Object.keys(roleLabels).filter(role => (roles[role] || []).some(person => isSameStudent(person?.name, fullName)));
       if(found.length) rows.push({ event, role: found.map(role => roleLabels[role]).join(', ') });
@@ -63,8 +61,7 @@
     return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
   }
 
-  function buildReportHtml(fullName){
-    const rows = collectStudentEvents(fullName);
+  function buildReportHtml(fullName, rows){
     const body = rows.length
       ? rows.map((row, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(row.event.title)}</td><td>${escapeHtml(row.event.type)}</td><td>${escapeHtml(row.event.level)}</td><td>${escapeHtml(formatDate(row.event.date))}</td><td>${escapeHtml(row.event.location)}</td><td>${escapeHtml(row.role)}</td></tr>`).join('')
       : '<tr><td colspan="7">Мероприятий пока нет</td></tr>';
@@ -72,16 +69,26 @@
     return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><style>body{font-family:'Times New Roman',serif;font-size:14px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #000;padding:6px;text-align:left}</style></head><body><h2>Мои мероприятия</h2><p>Студент: ${escapeHtml(fullName)}</p><p>Уведомление: ${escapeHtml(notice.title)}</p><table><tr><th>№</th><th>Мероприятие</th><th>Тип</th><th>Уровень</th><th>Дата</th><th>Место</th><th>Роль</th></tr>${body}</table></body></html>`;
   }
 
-  function downloadReport(){
-    const blob = new Blob(['\ufeff', buildReportHtml(currentStudentName())], { type: 'application/msword' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'Мои мероприятия.doc';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  async function downloadReport(){
+    try{
+      const response = await fetch('../api/events.php', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+      const result = await response.json().catch(() => ({}));
+      if(!response.ok) throw new Error(result.error || 'Не удалось загрузить список мероприятий.');
+      const events = Array.isArray(result.events) ? result.events : [];
+      const fullName = currentStudentName();
+      const rows = collectStudentEvents(fullName, events);
+      const blob = new Blob(['\ufeff', buildReportHtml(fullName, rows)], { type: 'application/msword' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Мои мероприятия.doc';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }catch(error){
+      window.showOperationFeedback?.('error', error.message || 'Не удалось сформировать отчёт.', documentEl);
+    }
   }
 
   function buildFileRow(file, options = {}){

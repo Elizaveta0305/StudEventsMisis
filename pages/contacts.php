@@ -1,3 +1,7 @@
+<?php
+require_once __DIR__ . '/../includes/auth.php';
+stud_require_login();
+?>
 <!DOCTYPE html>
 <html lang="ru">
 <head>

@@ -1,5 +1,5 @@
 (function(){
-  const storageKey = 'studEvents.events.v1';
+  const apiUrl = '../api/events.php';
   const roleLabels = {
     organizers: 'Организаторы',
     volunteers: 'Волонтёры',
@@ -10,8 +10,21 @@
     'Волонтёры': 'volunteers',
     'Участники': 'participants'
   };
-  const eventTypes = ['Научное', 'Общественное', 'Спортивное', 'Творческое'];
-  const eventLevels = ['Университетский', 'Городской', 'Региональный', 'Межрегиональный', 'Всероссийский'];
+  let eventTypes = [];
+  let eventLevels = [];
+
+  function normalizeName(value){
+    return String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru');
+  }
+
+  function normalizeTimeValue(value){
+    const time = String(value || '').trim();
+    return /^[-–—−]$/.test(time) ? '' : time;
+  }
+
+  function formatTimeValue(value){
+    return normalizeTimeValue(value) || 'Не указано';
+  }
 
   function getEventTypeClass(type){
     return {
@@ -22,18 +35,22 @@
     }[type] || '';
   }
 
-  function readEvents(){
-    try{
-      const storedEvents = JSON.parse(localStorage.getItem(storageKey) || '[]');
-      return Array.isArray(storedEvents)
-        ? storedEvents.map((event, index) => ({
-          ...event,
-          id: event.id || `calendar-${event.date || 'undated'}-${index + 1}`
-        }))
-        : [];
-    }catch{
-      return [];
-    }
+  async function requestEvent(method = 'GET', body = null, id = null, resource = ''){
+    const url = new URL(apiUrl, window.location.href);
+    if(id !== null) url.searchParams.set('id', id);
+    if(resource) url.searchParams.set('resource', resource);
+    const headers = { Accept: 'application/json' };
+    if(body !== null) headers['Content-Type'] = 'application/json';
+    if(method !== 'GET') headers['X-CSRF-Token'] = window.StudAuth?.csrfToken || '';
+    const response = await fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body: body === null ? undefined : JSON.stringify(body)
+    });
+    const result = await response.json().catch(() => ({}));
+    if(!response.ok) throw new Error(result.error || 'Не удалось выполнить запрос к мероприятию.');
+    return result;
   }
 
   function formatDate(dateValue){
@@ -139,58 +156,11 @@
       control.rows = 4;
       control.value = value || '';
     }else{
-      control.type = field === 'date' || field === 'time' ? field : 'text';
+      control.type = field === 'date' ? 'date' : 'text';
       control.value = value || '';
     }
 
     return control;
-  }
-
-  function buildMemoHtml(event){
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => (
-      { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]
-    ));
-
-    const roles = normalizeRoles(event);
-    const peopleHtml = Object.entries(roleLabels).map(([key, label]) => {
-      const list = (roles[key] || []).map(p =>
-        `<li>${esc(p.name)}${p.group ? ' — ' + esc(p.group) : ''}</li>`
-      ).join('');
-      return `<h3>${label}</h3><ul>${list || '<li>—</li>'}</ul>`;
-    }).join('');
-
-    const dateText = event.dateISO ? formatDate(event.dateISO) : (event.date || '—');
-
-    return `<html xmlns:o="urn:schemas-microsoft-com:office:office"
-                 xmlns:w="urn:schemas-microsoft-com:office:word"
-                 xmlns="http://www.w3.org/TR/REC-html40">
-      <head>
-        <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-        <title>Служебная записка</title>
-        <style>
-          body { font-family: 'Times New Roman', serif; font-size: 14pt; line-height: 1.5; }
-          h1 { text-align: center; font-size: 16pt; margin-bottom: 20pt; }
-          h2 { font-size: 14pt; margin-top: 16pt; margin-bottom: 6pt; }
-          h3 { font-size: 13pt; margin: 10pt 0 4pt; }
-          p { margin: 4pt 0; }
-          ul { margin: 4pt 0 10pt 20pt; padding: 0; }
-        </style>
-      </head>
-      <body>
-        <h1>СЛУЖЕБНАЯ ЗАПИСКА</h1>
-        <p><b>Мероприятие:</b> ${esc(event.title || '—')}</p>
-        <p><b>Тип:</b> ${esc(event.type || '—')}</p>
-        <p><b>Уровень:</b> ${esc(event.level || '—')}</p>
-        <p><b>Дата:</b> ${esc(dateText)}</p>
-        <p><b>Время:</b> ${esc(event.time || '—')}</p>
-        <p><b>Место проведения:</b> ${esc(event.location || '—')}</p>
-        <p><b>Ответственный:</b> ${esc(event.signer || '—')}</p>
-        <h2>Описание</h2>
-        <p>${esc(event.description || '—')}</p>
-        <h2>Команда мероприятия</h2>
-        ${peopleHtml}
-      </body>
-    </html>`;
   }
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -198,51 +168,22 @@
     if(!documentCard) return;
 
     const eventId = documentCard.dataset.eventId;
-    const initialDataElement = document.querySelector('#eventInitialData');
-    let initialEvent = {};
-    try{
-      initialEvent = JSON.parse(initialDataElement?.textContent || '{}');
-    }catch{
-      initialEvent = {};
-    }
-
-    const allStoredEvents = readEvents();
-    let storedEvent = allStoredEvents.find(item => item.id === eventId);
-    if(!storedEvent && initialEvent.title){
-      storedEvent = allStoredEvents.find(item => item.title?.trim() === initialEvent.title.trim());
-    }
-
     let currentEvent = {
-      ...initialEvent,
-      ...storedEvent,
-      id: storedEvent?.id || eventId,
-      dateISO: storedEvent?.date || initialEvent.dateISO || ''
+      id: eventId,
+      dateISO: '',
+      roles: { organizers: [], volunteers: [], participants: [] },
+      orderFile: null
     };
-    currentEvent.roles = normalizeRoles(storedEvent || initialEvent);
-    currentEvent.orderFile = storedEvent?.orderFile !== undefined
-      ? storedEvent.orderFile
-      : (initialEvent.orderFile || null);
 
-    const directoryElement = document.querySelector('#eventStudentDirectory');
     let studentDirectory = [];
-    try{
-      studentDirectory = JSON.parse(directoryElement?.textContent || '[]');
-    }catch{
-      studentDirectory = [];
-    }
-    allStoredEvents.forEach(event => {
-      Object.values(normalizeRoles(event)).flat().forEach(person => studentDirectory.push(person));
-    });
-    Object.values(currentEvent.roles).flat().forEach(person => studentDirectory.push(person));
-    studentDirectory = Array.from(new Map(studentDirectory
-      .filter(person => person?.name)
-      .map(person => [person.name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('ru'), person])).values());
+    const roleEditors = new Map();
 
     const title = documentCard.querySelector('[data-event-title]');
     const type = documentCard.querySelector('[data-event-type]');
     const level = documentCard.querySelector('[data-event-level]');
     const date = documentCard.querySelector('[data-event-date]');
-    const time = documentCard.querySelector('[data-event-time]');
+    const startTime = documentCard.querySelector('[data-event-start-time]');
+    const endTime = documentCard.querySelector('[data-event-end-time]');
     const location = documentCard.querySelector('[data-event-location]');
     const signer = documentCard.querySelector('[data-event-signer]');
     const description = documentCard.querySelector('[data-event-description]');
@@ -274,15 +215,16 @@
       type: type,
       level: level,
       date: date,
-      time: time,
+      startTime: startTime,
+      endTime: endTime,
       location: location,
       signer: signer,
       description: description
     };
 
-    function renderMemoName(eventTitle){
+    function renderMemoName(eventTitle, storedName = ''){
       const cleanTitle = (eventTitle || 'Мероприятие').trim();
-      const memoFileName = `Служебная записка — ${cleanTitle}.doc`;
+      const memoFileName = storedName || `Служебная записка — ${cleanTitle}.docx`;
       if(memoNameEl) memoNameEl.textContent = memoFileName;
       if(memoDownloadEl) memoDownloadEl.setAttribute('download', memoFileName);
     }
@@ -335,7 +277,8 @@
       level.textContent = event.level || 'Уровень не указан';
       date.textContent = formatDate(getDisplayDate(date, event));
       date.dataset.dateIso = getDisplayDate(date, event);
-      time.textContent = event.time || 'Не указано';
+      startTime.textContent = formatTimeValue(event.startTime ?? event.time);
+      endTime.textContent = formatTimeValue(event.endTime);
       location.textContent = event.location || 'Не указано';
       signer.textContent = event.signer || 'Не указан';
       description.textContent = event.description || 'Описание пока не добавлено.';
@@ -363,11 +306,14 @@
         renderPeople(roleElement, event.roles?.[roleElement.dataset.eventRole]);
       });
 
-      renderMemoName(event.title);
+      renderMemoName(event.title, event.serviceMemo?.name);
       if(memoMetaEl){
-        memoMetaEl.textContent = 'Служебная записка · Формируется автоматически из данных мероприятия';
+        memoMetaEl.textContent = event.serviceMemo
+          ? `${event.serviceMemo.size || ''} · Служебная записка сохранена в базе данных`.replace(/^ · /, '')
+          : 'Служебная записка · Формируется автоматически из данных мероприятия';
       }
       if(memoDownloadEl){
+        memoDownloadEl.href = event.serviceMemo?.url || '#';
         memoDownloadEl.hidden = false;
       }
 
@@ -392,7 +338,7 @@
 
       draftOrderFile = currentEvent.orderFile ? { ...currentEvent.orderFile, isDraft: false } : null;
 
-      renderMemoName(currentEvent.title);
+      renderMemoName(currentEvent.title, currentEvent.serviceMemo?.name);
       if(memoMetaEl){
         memoMetaEl.textContent = 'Служебная записка · Обновится автоматически при сохранении изменений';
       }
@@ -413,7 +359,8 @@
         type: currentEvent.type,
         level: currentEvent.level,
         date: getDisplayDate(date, currentEvent),
-        time: currentEvent.time,
+        startTime: currentEvent.startTime ?? currentEvent.time,
+        endTime: currentEvent.endTime,
         location: currentEvent.location,
         signer: currentEvent.signer,
         description: currentEvent.description
@@ -438,27 +385,30 @@
         const list = roleElement.querySelector('[data-role-list]');
         const role = roleElement.dataset.eventRole;
         const editor = createRoleEditor(role, currentEvent.roles?.[role] || []);
+        roleEditors.set(role, editor);
         list.hidden = true;
         list.after(editor);
       });
+      refreshRoleHints();
     }
 
-    memoDownloadEl?.addEventListener('click', (e) => {
+    memoDownloadEl?.addEventListener('click', async (e) => {
+      if(currentEvent.serviceMemo?.url) return;
       e.preventDefault();
 
-      const filename = `Служебная записка — ${(currentEvent.title || 'Мероприятие').trim()}.doc`;
-      const blob = new Blob(['\ufeff', buildMemoHtml(currentEvent)], {
-        type: 'application/msword;charset=utf-8'
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      try{
+        const result = await requestEvent('GET', null, eventId);
+        const memo = result.event?.serviceMemo;
+        if(!memo?.url) throw new Error('Служебная записка DOCX пока недоступна.');
+
+        currentEvent.serviceMemo = memo;
+        renderMemoName(currentEvent.title, memo.name);
+        memoDownloadEl.href = memo.url;
+        memoDownloadEl.download = memo.name;
+        memoDownloadEl.click();
+      }catch(error){
+        window.showOperationFeedback?.('error', error.message || 'Не удалось загрузить служебную записку DOCX.', documentCard);
+      }
     });
 
     orderInput?.addEventListener('change', (e) => {
@@ -505,6 +455,41 @@
           group,
           initials: name.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toLocaleUpperCase('ru')
         };
+      });
+    }
+
+    function findRoleConflict(name, currentRole){
+      const normalizedName = normalizeName(name);
+      for(const [role, editor] of roleEditors){
+        if(role === currentRole) continue;
+        const duplicate = editor.getPeople().find(person => normalizeName(person.name) === normalizedName);
+        if(duplicate) return { name: duplicate.name, role };
+      }
+      return null;
+    }
+
+    function updateRoleHint(role, names = []){
+      const editor = roleEditors.get(role);
+      if(!editor) return;
+      const hint = editor.querySelector('.event-role-editor-footer small');
+      const conflicts = names
+        .map(name => findRoleConflict(name, role))
+        .filter(Boolean);
+
+      hint.classList.toggle('event-role-editor-hint-error', conflicts.length > 0);
+      if(conflicts.length){
+        const details = [...new Set(conflicts.map(conflict => (
+          `${conflict.name} уже выбран(а): ${roleLabels[conflict.role]}.`
+        )))];
+        hint.textContent = `Один студент не может занимать разные роли. ${details.join(' ')}`;
+      }else{
+        hint.textContent = 'Выберите человека из списка совпадений.';
+      }
+    }
+
+    function refreshRoleHints(){
+      roleEditors.forEach((editor, role) => {
+        updateRoleHint(role, editor.getPeople().map(person => person.name));
       });
     }
 
@@ -576,6 +561,7 @@
           remove.addEventListener('click', () => {
             people.splice(index, 1);
             renderSelected();
+            refreshRoleHints();
           });
           item.append(label, remove);
           selectedList.appendChild(item);
@@ -588,7 +574,18 @@
         if(!query){
           suggestions.hidden = true;
           search.setAttribute('aria-expanded', 'false');
+          updateRoleHint(role);
           return;
+        }
+
+        const exactMatch = studentDirectory.find(person => normalizeName(person.name) === query);
+        if(exactMatch){
+          const conflict = findRoleConflict(exactMatch.name, role);
+          if(conflict){
+            updateRoleHint(role, [exactMatch.name]);
+          }else{
+            updateRoleHint(role);
+          }
         }
 
         const matches = studentDirectory
@@ -614,10 +611,20 @@
             option.append(name, group);
             option.addEventListener('mousedown', event => event.preventDefault());
             option.addEventListener('click', () => {
+              const conflict = findRoleConflict(person.name, role);
+              if(conflict){
+                updateRoleHint(role, [person.name]);
+                suggestions.hidden = true;
+                search.setAttribute('aria-expanded', 'false');
+                search.focus();
+                return;
+              }
+
               people.push({ ...person });
               search.value = '';
               renderSelected();
               renderSuggestions();
+              refreshRoleHints();
               search.focus();
             });
             suggestions.appendChild(option);
@@ -630,6 +637,9 @@
 
       search.addEventListener('input', renderSuggestions);
       search.addEventListener('focus', renderSuggestions);
+      bulk.addEventListener('input', () => {
+        updateRoleHint(role, parsePeople(bulk.value).map(person => person.name));
+      });
       search.addEventListener('blur', () => {
         window.setTimeout(() => {
           suggestions.hidden = true;
@@ -645,6 +655,7 @@
           bulkEntry.hidden = false;
           hint.textContent = 'Вводите по одному человеку на строку.';
           modeToggle.textContent = 'Выбрать по одному';
+          updateRoleHint(role, parsePeople(bulk.value).map(person => person.name));
         }else{
           mode = 'single';
           people = parsePeople(bulk.value);
@@ -653,6 +664,7 @@
           hint.textContent = 'Выберите человека из списка совпадений.';
           modeToggle.textContent = 'Добавить списком';
           renderSelected();
+          refreshRoleHints();
         }
       });
 
@@ -661,7 +673,7 @@
       return editor;
     }
 
-    function saveEvent(){
+    async function saveEvent(){
       const controls = Object.fromEntries(Object.keys(fields).map(field => [field, documentCard.querySelector(`[data-event-editor="${field}"]`)]));
       const nextTitle = controls.title.value.trim();
 
@@ -676,7 +688,9 @@
         level: controls.level.value,
         date: controls.date.value,
         dateISO: controls.date.value,
-        time: controls.time.value,
+        startTime: normalizeTimeValue(controls.startTime.value),
+        endTime: normalizeTimeValue(controls.endTime.value),
+        time: normalizeTimeValue(controls.startTime.value),
         location: controls.location.value.trim(),
         signer: controls.signer.value.trim(),
         description: controls.description.value.trim(),
@@ -693,29 +707,36 @@
         return;
       }
 
-      try{
-        const events = readEvents();
-        const existingIndex = events.findIndex(item => item.id === nextEvent.id);
-        if(existingIndex >= 0) events[existingIndex] = { ...events[existingIndex], ...nextEvent };
-        else events.push(nextEvent);
-
-        try {
-          localStorage.setItem(storageKey, JSON.stringify(events));
-        } catch {
-          if(nextEvent.orderFile?.url?.startsWith('data:')){
-            nextEvent.orderFile = { ...nextEvent.orderFile, url: '#' };
-            if(existingIndex >= 0) events[existingIndex] = { ...events[existingIndex], ...nextEvent };
-            localStorage.setItem(storageKey, JSON.stringify(events));
-          } else {
-            throw new Error('Storage quota exceeded');
+      const assignedRoles = new Map();
+      const conflictingNames = [];
+      Object.entries(nextEvent.roles).forEach(([role, people]) => {
+        people.forEach(person => {
+          const key = normalizeName(person.name);
+          if(assignedRoles.has(key) && assignedRoles.get(key) !== role){
+            conflictingNames.push(person.name);
+          }else{
+            assignedRoles.set(key, role);
           }
-        }
+        });
+      });
 
-        currentEvent = nextEvent;
+      if(conflictingNames.length){
+        const uniqueNames = [...new Set(conflictingNames)];
+        window.showOperationFeedback?.(
+          'error',
+          `У каждого студента может быть только одна роль в мероприятии: ${uniqueNames.join(', ')}.`,
+          documentCard
+        );
+        return;
+      }
+
+      try{
+        const result = await requestEvent('PUT', nextEvent, eventId);
+        currentEvent = result.event;
         setEditing(false);
-        window.showOperationFeedback?.('success', 'Изменения сохранены. Служебная записка обновлена.', documentCard);
-      }catch{
-        window.showOperationFeedback?.('error', 'Не удалось сохранить изменения в этом браузере.', documentCard);
+        window.showOperationFeedback?.('success', 'Изменения сохранены в базе данных.', documentCard);
+      }catch(error){
+        window.showOperationFeedback?.('error', error.message || 'Не удалось сохранить изменения в базе данных.', documentCard);
       }
     }
 
@@ -725,5 +746,24 @@
         saveButton.addEventListener('click', saveEvent);
     }
     renderEvent(currentEvent);
+    if(/^\d+$/.test(eventId)){
+      Promise.all([
+        requestEvent('GET', null, eventId),
+        window.StudAuth?.can('create_event')
+          ? requestEvent('GET', null, null, 'directory')
+          : Promise.resolve(null)
+      ]).then(([result, directory]) => {
+        currentEvent = result.event;
+        currentEvent.roles = normalizeRoles(result.event);
+        if(directory){
+          studentDirectory = directory.students || [];
+          eventTypes = (directory.eventTypes || []).map(item => item.name);
+          eventLevels = (directory.eventLevels || []).map(item => item.name);
+        }
+        renderEvent(currentEvent);
+      }).catch(error => {
+        window.showOperationFeedback?.('error', error.message || 'Не удалось загрузить мероприятие из базы данных.', documentCard);
+      });
+    }
   });
 })();

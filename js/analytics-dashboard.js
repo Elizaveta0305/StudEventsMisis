@@ -1,9 +1,9 @@
 (function(){
   const months = ['Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек'];
-  const typeColors = ['#0643f0', '#10b981', '#f59e0b', '#a855f7'];
+  const typeColors = ['#0643f0', '#10b981', '#f59e0b', '#a855f7', '#ef4444'];
 
   
-  function drawBarChart(canvas, labels, values, color = '#0643f0') {
+  function drawBarChart(canvas, labels, values, color = '#0643f0', series = null) {
     const bounds = canvas.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
 
@@ -27,7 +27,10 @@
       left: 8
     };
 
-    const maximum = Math.max(...values, 1);
+    const totals = series
+      ? values.map((_, index) => series.reduce((sum, item) => sum + item.values[index], 0))
+      : values;
+    const maximum = Math.max(...totals, 1);
     const axisStep = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000].find(step => maximum / step <= 5) || Math.ceil(maximum / 5);
     const axisMax = Math.ceil(maximum / axisStep) * axisStep;
     const ticks = [];
@@ -40,7 +43,7 @@
 
     const chartWidth = width - padding.left - padding.right;
     const chartHeight = height - padding.top - padding.bottom;
-    const slotWidth = chartWidth / values.length;
+    const slotWidth = chartWidth / totals.length;
     const barWidth = Math.min(isMobile ? 18 : 26, slotWidth * 0.58);
 
     context.strokeStyle = 'rgba(148, 163, 184, 0.2)';
@@ -69,17 +72,24 @@
     context.lineTo(width - padding.right, padding.top + chartHeight);
     context.stroke();
 
-    values.forEach((value, index) => {
-      const barHeight = value
-        ? Math.max(3, chartHeight * value / axisMax)
-        : 0;
-
+    totals.forEach((value, index) => {
       const x = padding.left + slotWidth * index
         + (slotWidth - barWidth) / 2;
 
-      const y = padding.top + chartHeight - barHeight;
-
-      if (barHeight > 0) {
+      if (series) {
+        let stackedHeight = 0;
+        series.forEach(item => {
+          const segmentValue = item.values[index];
+          if (!segmentValue) return;
+          const segmentHeight = chartHeight * segmentValue / axisMax;
+          const y = padding.top + chartHeight - stackedHeight - segmentHeight;
+          context.fillStyle = item.color;
+          context.fillRect(x, y, barWidth, segmentHeight);
+          stackedHeight += segmentHeight;
+        });
+      } else if (value) {
+        const barHeight = Math.max(3, chartHeight * value / axisMax);
+        const y = padding.top + chartHeight - barHeight;
         context.fillStyle = color;
         context.beginPath();
         context.roundRect(x, y, barWidth, barHeight, [5, 5, 2, 2]);
@@ -107,7 +117,7 @@
     });
   }
 
-  function drawDonutChart(canvas, values, highlightIndex = -1){
+  function drawDonutChart(canvas, values, highlightIndex = -1, colors = typeColors){
     const bounds = canvas.getBoundingClientRect();
     if(!bounds.width || !bounds.height) return;
 
@@ -134,7 +144,7 @@
       context.globalAlpha = highlightIndex < 0 || highlightIndex === index ? 1 : 0.2;
       context.beginPath();
       context.arc(centerX, centerY, radius, angle, nextAngle);
-      context.strokeStyle = typeColors[index];
+      context.strokeStyle = colors[index % colors.length];
       context.lineWidth = thickness;
       context.lineCap = 'butt';
       context.stroke();
@@ -297,32 +307,88 @@
     const activityCanvas = document.getElementById('studentActivityChart');
     const typesCanvas = document.getElementById('studentTypesChart');
     const period = document.getElementById('studentAnalyticsPeriod');
+    const legend = document.getElementById('studentTypesLegend');
+    const year = new Date().getFullYear();
+    if(!activityCanvas || !typesCanvas || !period || !legend) return;
+    period.querySelector('[value="year"]').textContent = `${year} год`;
+    let events = [];
 
-    if(!activityCanvas || !typesCanvas || !period) return;
-
-    const periodData = {
-      year: { participations: 8, attended: 6, upcoming: 5, types: [3, 1, 2, 1, 1], months: [1, 0, 1, 1, 2, 0, 1, 0, 1, 0, 0, 1] },
-      all: { participations: 12, attended: 9, upcoming: 5, types: [5, 2, 3, 1, 1], months: [1, 0, 2, 1, 2, 0, 1, 0, 2, 1, 1, 1] }
-    };
+    function colorForType(type){
+      const value = (type || '').toLocaleLowerCase('ru');
+      if(value.includes('науч')) return '#0643f0';
+      if(value.includes('спорт')) return '#10b981';
+      if(value.includes('обще') || value.includes('государ')) return '#f59e0b';
+      if(value.includes('твор')) return '#a855f7';
+      if(value.includes('город')) return '#ef4444';
+      return '#64748b';
+    }
 
     function update(){
-      const data = periodData[period.value] || periodData.year;
-      document.getElementById('studentParticipationValue').textContent = data.participations;
-      document.getElementById('studentAttendedValue').textContent = data.attended;
-      document.getElementById('studentUpcomingValue').textContent = data.upcoming;
-      document.getElementById('studentAttendanceValue').textContent = `${Math.round(data.attended / data.participations * 100)}%`;
-      document.getElementById('studentTypesTotal').textContent = data.participations;
-
-      document.querySelectorAll('[data-student-type-count]').forEach((count, index) => {
-        count.textContent = data.types[index];
+      const currentYear = new Date().getFullYear();
+      const filtered = events.filter(event => {
+        const eventDate = new Date(`${event.date}T00:00:00`);
+        return period.value !== 'year' || eventDate.getFullYear() === currentYear;
       });
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const past = filtered.filter(event => new Date(`${event.date}T00:00:00`) < today).length;
+      const upcoming = filtered.length - past;
+      const typeCounts = new Map();
+      const monthlyTypes = new Map();
+      filtered.forEach(event => {
+        const eventDate = new Date(`${event.date}T00:00:00`);
+        if(Number.isNaN(eventDate.getTime())) return;
+        const type = event.type || 'Тип не указан';
+        typeCounts.set(type, (typeCounts.get(type) || 0) + 1);
+        if(!monthlyTypes.has(type)) monthlyTypes.set(type, Array(12).fill(0));
+        monthlyTypes.get(type)[eventDate.getMonth()] += 1;
+      });
+      const types = Array.from(typeCounts, ([label, count]) => ({ label, count }));
+      const counts = types.map(type => type.count);
+      const colors = types.map(type => colorForType(type.label));
+      const activitySeries = types.map((type, index) => ({
+        values: monthlyTypes.get(type.label),
+        color: colors[index]
+      }));
+      const monthCounts = months.map((_, index) => activitySeries.reduce(
+        (sum, series) => sum + series.values[index],
+        0
+      ));
 
-      drawBarChart(activityCanvas, months, data.months);
-      drawDonutChart(typesCanvas, data.types);
+      document.getElementById('studentParticipationValue').textContent = String(filtered.length);
+      document.getElementById('studentPastValue').textContent = String(past);
+      document.getElementById('studentUpcomingValue').textContent = String(upcoming);
+      document.getElementById('studentTypesCount').textContent = String(types.length);
+      document.getElementById('studentTypesTotal').textContent = String(filtered.length);
+      legend.replaceChildren(...types.map((type, index) => {
+        const row = document.createElement('div');
+        const dot = document.createElement('i');
+        dot.style.backgroundColor = colors[index];
+        const name = document.createElement('span');
+        name.textContent = type.label;
+        const count = document.createElement('strong');
+        count.textContent = String(type.count);
+        row.append(dot, name, count);
+        return row;
+      }));
+
+      drawBarChart(activityCanvas, months, monthCounts, '#0643f0', activitySeries);
+      drawDonutChart(typesCanvas, counts, -1, colors);
     }
 
     period.addEventListener('change', update);
     window.addEventListener('resize', update);
+    window.addEventListener('studprofile:loaded', event => {
+      events = Array.isArray(event.detail.events) ? event.detail.events : [];
+      update();
+    });
+    window.addEventListener('studprofile:error', () => {
+      events = [];
+      update();
+    });
+    if(window.StudProfile){
+      events = Array.isArray(window.StudProfile.events) ? window.StudProfile.events : [];
+    }
     update();
   }
 

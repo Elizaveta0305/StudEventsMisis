@@ -31,6 +31,24 @@
     border-radius: var(--radius-md);
     padding: 48px 36px;
 }
+.auth-message {
+    margin: 0 0 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    line-height: 1.45;
+}
+.auth-message-error {
+    border-color: rgba(220, 38, 38, .35);
+    background: rgba(220, 38, 38, .08);
+    color: var(--color-error, #b91c1c);
+}
+.auth-message-success {
+    border-color: rgba(22, 163, 74, .35);
+    background: rgba(22, 163, 74, .08);
+    color: var(--color-success, #15803d);
+}
 .auth-form label:not(.checkbox-label) {
     display: block;
     font-weight: 600;
@@ -124,6 +142,41 @@
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
     background: var(--color-input-bg);
     color: var(--color-text);
+}
+.password-toggle-wrap{
+    position: relative;
+    display: block;
+    width: 100%;
+}
+.password-toggle-wrap input[type="password"],
+.password-toggle-wrap input[type="text"]{
+    padding-right: 88px;
+}
+.password-toggle-button{
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    transform: translateY(-50%);
+    padding: 5px 7px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-primary);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.password-toggle-button:focus-visible{
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+}
+.auth-form .password-toggle-wrap{
+    margin-bottom: 16px;
+}
+.auth-form .password-toggle-wrap input[type="password"],
+.auth-form .password-toggle-wrap input[type="text"]{
+    margin-bottom: 0;
 }
 .auth-form input[type="text"]:hover,
 .auth-form input[type="password"]:hover,
