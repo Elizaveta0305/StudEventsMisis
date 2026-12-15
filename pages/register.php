@@ -51,11 +51,11 @@ $authFlash = stud_auth_flash();
                         <label for="last-name">Фамилия</label>
                         <input id="last-name" name="last_name" type="text" required>
 
-                        <label for="student-number">Номер студенческого билета</label>
-                        <input id="student-number" name="student_number" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,9}" maxlength="10" placeholder="Например, 2001440" autocomplete="off" required>
-
                         <label for="patronymic">Отчество</label>
                         <input id="patronymic" name="patronymic" type="text">
+
+                        <label for="student-number">Номер студенческого билета</label>
+                        <input id="student-number" name="student_number" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,9}" maxlength="10" placeholder="Например, 2001440" autocomplete="off" required>
 
                         <label for="faculty">Факультет</label>
                         <select id="faculty" name="faculty_id" required>

@@ -67,6 +67,63 @@
     window.showOperationFeedback?.(type, message, target);
   }
 
+  let adminUsersCache = null;
+
+  async function adminUsersRequest(method = 'GET', body = null){
+    const response = await fetch('../api/admin-users.php', {
+      method,
+      credentials: 'same-origin',
+      headers: {
+        Accept: 'application/json',
+        ...(body === null ? {} : {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': window.StudAuth?.csrfToken || ''
+        })
+      },
+      body: body === null ? undefined : JSON.stringify(body)
+    });
+    const result = await response.json().catch(() => ({}));
+    if(!response.ok) throw new Error(result.error || 'Не удалось обработать учётную запись.');
+    return result;
+  }
+
+  function loadAdminUsers(force = false){
+    if(force || !adminUsersCache){
+      adminUsersCache = adminUsersRequest().catch(error => {
+        adminUsersCache = null;
+        throw error;
+      });
+    }
+    return adminUsersCache;
+  }
+
+  function renderAdminUserSelect(select, users, placeholder){
+    select.replaceChildren(new Option(placeholder, '', true, true));
+    users.forEach(user => {
+      const suffix = [user.login, user.detail].filter(Boolean).join(' · ');
+      const option = new Option(`${user.name}${suffix ? ` — ${suffix}` : ''}`, String(user.id));
+      option.dataset.role = user.role;
+      select.add(option);
+    });
+    select.disabled = users.length === 0;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  async function refreshAdminUserDirectory(){
+    const studentsSelect = $('#adminStudentDeleteSelect');
+    const employeesSelect = $('#adminStaffDeleteSelect');
+    try{
+      const result = await loadAdminUsers(true);
+      if(studentsSelect) renderAdminUserSelect(studentsSelect, result.students || [], 'Выберите студента');
+      if(employeesSelect) renderAdminUserSelect(employeesSelect, result.employees || [], 'Выберите сотрудника');
+      document.dispatchEvent(new CustomEvent('adminusers:directory-loaded', { detail: result }));
+    }catch(error){
+      if(studentsSelect) renderAdminUserSelect(studentsSelect, [], 'Не удалось загрузить список студентов');
+      if(employeesSelect) renderAdminUserSelect(employeesSelect, [], 'Не удалось загрузить список сотрудников');
+      notify('error', error.message || 'Не удалось загрузить список пользователей.', $('#students') || $('#staff'));
+    }
+  }
+
   async function requestEvents(method = 'GET', body = null, id = null, resource = ''){
     const url = new URL(API_URL, window.location.href);
     if(id !== null) url.searchParams.set('id', id);
@@ -1179,44 +1236,138 @@
     show(location.hash.slice(1));
   }
 
-  function initializeStudentFormFeedback(){
-    const form = document.querySelector('#adminStudentForm');
-    const checkButton = document.querySelector('#adminStudentCheck');
-    const status = document.querySelector('#adminStudentStatus');
-    if(!form || !checkButton || !status) return;
+  function initializeStudentForm(){
+    const form = $('#adminStudentForm');
+    const status = $('#adminStudentStatus');
+    const submit = $('#adminStudentSubmit');
+    const facultySelect = $('#adminStudentFaculty');
+    const groupSelect = $('#adminStudentGroup');
+    if(!form || !status || !submit || !facultySelect || !groupSelect) return;
 
-    checkButton.addEventListener('click', () => {
-      const missingField = Array.from(form.querySelectorAll('[required]')).some(field => !field.value.trim());
-      const password = form.querySelector('[name="register_password"]').value;
-      const confirmation = form.querySelector('[name="confirm_password"]').value;
-      const section = form.closest('.admin-section');
+    const section = form.closest('.admin-section');
+    let groups = [];
 
+    function setStatus(type, message){
       status.className = 'admin-form-status';
-      if(missingField){
-        status.textContent = 'Заполните все обязательные поля.';
-        status.classList.add('admin-form-status-error');
-        notify('error', 'Не заполнено одно или несколько обязательных полей.', section);
+      if(type) status.classList.add(`admin-form-status-${type}`);
+      status.textContent = message;
+    }
+
+    function fillOptions(select, items, placeholder){
+      select.replaceChildren(new Option(placeholder, '', true, true));
+      select.options[0].disabled = true;
+      items.forEach(item => select.add(new Option(item.name, String(item.id))));
+      select.disabled = items.length === 0;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    function updateGroups(){
+      const facultyId = facultySelect.value;
+      const availableGroups = groups.filter(group => String(group.facultyId) === facultyId);
+      fillOptions(
+        groupSelect,
+        availableGroups,
+        facultyId ? 'Выберите группу' : 'Сначала выберите факультет'
+      );
+    }
+
+    async function loadLookups(){
+      submit.disabled = true;
+      facultySelect.disabled = true;
+      groupSelect.disabled = true;
+      try{
+        const result = await loadAdminUsers();
+
+        groups = Array.isArray(result.groups) ? result.groups : [];
+        fillOptions(facultySelect, result.faculties || [], 'Выберите факультет');
+        updateGroups();
+        if(!result.faculties?.length || !groups.length){
+          setStatus('error', 'В базе нет доступных факультетов или групп.');
+          return;
+        }
+        setStatus('', '');
+        submit.disabled = false;
+      }catch(error){
+        fillOptions(facultySelect, [], 'Не удалось загрузить факультеты');
+        fillOptions(groupSelect, [], 'Не удалось загрузить группы');
+        setStatus('error', error.message || 'Не удалось загрузить данные формы.');
+        notify('error', error.message || 'Не удалось загрузить факультеты и группы.', section);
+      }
+    }
+
+    facultySelect.addEventListener('change', updateGroups);
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if(submit.disabled) return;
+
+      const value = name => form.elements.namedItem(name).value.trim();
+      const studentNumber = value('student_number');
+      const firstName = value('first_name');
+      const lastName = value('last_name');
+      const patronymic = value('patronymic');
+      const phone = value('phone');
+      const birthDate = value('birth_date');
+      const login = value('login');
+      const password = form.elements.namedItem('password').value;
+      const passwordConfirmation = form.elements.namedItem('password_confirmation').value;
+
+      if(!studentNumber || !firstName || !lastName || !facultySelect.value || !groupSelect.value || !birthDate || !login || !password || !passwordConfirmation){
+        setStatus('error', 'Заполните все обязательные поля.');
+        notify('warning', 'Заполните все обязательные поля формы студента.', section);
+        return;
+      }
+      if(!/^[1-9]\d{0,9}$/.test(studentNumber) || Number(studentNumber) > 2147483647){
+        setStatus('error', 'Введите корректный номер студенческого билета.');
+        return;
+      }
+      if(!/^[A-Za-z0-9._-]{3,50}$/.test(login)){
+        setStatus('error', 'Проверьте логин: 3–50 символов, латинские буквы, цифры, точка, дефис или подчёркивание.');
+        return;
+      }
+      if(password.length < 12 || new TextEncoder().encode(password).length > 72){
+        setStatus('error', 'Пароль должен содержать от 12 до 72 байт.');
+        return;
+      }
+      if(password !== passwordConfirmation){
+        setStatus('error', 'Пароли не совпадают.');
         return;
       }
 
-      if(password !== confirmation){
-        status.textContent = 'Пароли не совпадают.';
-        status.classList.add('admin-form-status-error');
-        notify('error', 'Пароль и подтверждение должны совпадать.', section);
-        return;
-      }
+      submit.disabled = true;
+      submit.textContent = 'Добавление...';
+      setStatus('', '');
+      try{
+        const result = await adminUsersRequest('POST', {
+            type: 'student',
+            student_number: studentNumber,
+            first_name: firstName,
+            last_name: lastName,
+            patronymic,
+            phone,
+            birth_date: birthDate,
+            faculty_id: facultySelect.value,
+            group_id: groupSelect.value,
+            login,
+            password,
+            password_confirmation: passwordConfirmation
+          });
 
-      if(/^\d+$/.test(password)){
-        status.textContent = 'Пароль состоит только из цифр. Добавьте буквы.';
-        status.classList.add('admin-form-status-warning');
-        notify('warning', 'Пароль состоит только из цифр. Добавьте буквы.', section);
-        return;
+        form.reset();
+        facultySelect.dispatchEvent(new Event('change', { bubbles: true }));
+        setStatus('success', result.message || 'Студент добавлен.');
+        notify('success', result.message || 'Студент успешно добавлен.', section);
+        await refreshAdminUserDirectory();
+      }catch(error){
+        setStatus('error', error.message || 'Не удалось добавить студента.');
+        notify('error', error.message || 'Не удалось добавить студента.', section);
+      }finally{
+        submit.textContent = 'Добавить студента';
+        submit.disabled = false;
       }
-
-      status.textContent = 'Проверка пройдена: обязательные поля заполнены.';
-      status.classList.add('admin-form-status-success');
-      notify('success', 'Все обязательные поля заполнены, форма выглядит корректно.', section);
     });
+
+    loadLookups();
   }
 
   function initializeStaffForm(){
@@ -1245,12 +1396,7 @@
     async function loadLookups(){
       submit.disabled = true;
       try{
-        const response = await fetch('../api/staff.php', {
-          credentials: 'same-origin',
-          headers: { Accept: 'application/json' }
-        });
-        const result = await response.json().catch(() => ({}));
-        if(!response.ok) throw new Error(result.error || 'Не удалось загрузить подразделения и должности.');
+        const result = await loadAdminUsers();
 
         fillOptions(departmentSelect, result.departments || [], 'Выберите подразделение');
         fillOptions(positionSelect, result.positions || [], 'Выберите должность');
@@ -1306,15 +1452,8 @@
       submit.textContent = 'Добавление...';
       setStatus('', '');
       try{
-        const response = await fetch('../api/staff.php', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'X-CSRF-Token': window.StudAuth?.csrfToken || ''
-          },
-          body: JSON.stringify({
+        const result = await adminUsersRequest('POST', {
+            type: 'employee',
             employee_number: employeeNumber,
             first_name: firstName,
             last_name: lastName,
@@ -1324,14 +1463,12 @@
             login,
             password,
             password_confirmation: passwordConfirmation
-          })
-        });
-        const result = await response.json().catch(() => ({}));
-        if(!response.ok) throw new Error(result.error || 'Не удалось добавить сотрудника.');
+          });
 
         form.reset();
         setStatus('success', result.message || 'Сотрудник добавлен.');
         notify('success', result.message || 'Сотрудник успешно добавлен.', section);
+        await refreshAdminUserDirectory();
       }catch(error){
         setStatus('error', error.message || 'Не удалось добавить сотрудника.');
         notify('error', error.message || 'Не удалось добавить сотрудника.', section);
@@ -1344,10 +1481,61 @@
     loadLookups();
   }
 
+  function initializeUserDeletion(role, selectId, buttonId, statusId, sectionId){
+    const select = $(`#${selectId}`);
+    const button = $(`#${buttonId}`);
+    const status = $(`#${statusId}`);
+    const section = $(`#${sectionId}`);
+    if(!select || !button || !status || !section) return;
+
+    select.addEventListener('change', () => {
+      button.disabled = !select.value;
+    });
+
+    button.addEventListener('click', async () => {
+      const option = select.selectedOptions[0];
+      if(!select.value || !option) return;
+      const accountRole = option.dataset.role || role;
+      const isStudent = accountRole === 'student';
+      const roleLabel = accountRole === 'teacher' ? 'преподавателя' : isStudent ? 'студента' : 'сотрудника';
+      const confirmed = await window.StudDialog.confirm({
+        title: `Удалить ${roleLabel}?`,
+        text: `${option.textContent}\nУчётная запись и профиль будут удалены без возможности восстановления.${isStudent ? ' Связь с мероприятиями будет удалена; сами мероприятия и документы сохранятся.' : ' Документы сохранятся; сотрудник будет отвязан как исполнитель, если это разрешает схема БД.'}`,
+        confirmLabel: 'Удалить'
+      });
+      if(!confirmed) return;
+
+      button.disabled = true;
+      button.textContent = 'Удаление...';
+      status.className = 'admin-form-status';
+      status.textContent = '';
+      try{
+        const result = await adminUsersRequest('DELETE', {
+          role: accountRole,
+          id: select.value
+        });
+        status.classList.add('admin-form-status-success');
+        status.textContent = result.message || 'Учётная запись удалена.';
+        notify('success', result.message || 'Учётная запись удалена.', section);
+        await refreshAdminUserDirectory();
+      }catch(error){
+        status.classList.add('admin-form-status-error');
+        status.textContent = error.message || 'Не удалось удалить учётную запись.';
+        notify('error', error.message || 'Не удалось удалить учётную запись.', section);
+      }finally{
+        button.textContent = `Удалить ${isStudent ? 'студента' : 'сотрудника'}`;
+        button.disabled = !select.value;
+      }
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     initializeEvents();
     initializeTabs();
-    initializeStudentFormFeedback();
+    initializeStudentForm();
     initializeStaffForm();
+    initializeUserDeletion('student', 'adminStudentDeleteSelect', 'adminStudentDelete', 'adminStudentStatus', 'students');
+    initializeUserDeletion('employee', 'adminStaffDeleteSelect', 'adminStaffDelete', 'adminStaffStatus', 'staff');
+    refreshAdminUserDirectory();
   });
 })();

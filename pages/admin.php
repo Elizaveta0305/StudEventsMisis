@@ -9,12 +9,11 @@ stud_require('admin');
     <title>Админ-панель</title>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="stylesheet" href="../css/style.css?v=11">
-    <link rel="stylesheet" href="../css/pages/admin.css?v=15">
+    <link rel="stylesheet" href="../css/pages/admin.css?v=16">
     <link rel="icon" type="image/x-icon" href="../assets/logo/favicon.svg">
 </head>
 <body>
     <?php include '../includes/header.php'; ?>
-
     <div class="container">
         <main class="admin-page">
             <div class="admin-heading">
@@ -82,48 +81,71 @@ stud_require('admin');
                 <form class="admin-form" id="adminStudentForm" aria-label="Данные нового студента" novalidate>
                     <div class="admin-form-grid">
                         <label class="admin-field">
+                            <span>Номер студенческого билета</span>
+                            <input type="text" name="student_number" inputmode="numeric" pattern="[1-9][0-9]{0,9}" maxlength="10" required>
+                        </label>
+                        <label class="admin-field">
                             <span>Имя</span>
-                            <input type="text" name="first_name" required>
+                            <input type="text" name="first_name" maxlength="100" required>
                         </label>
                         <label class="admin-field">
                             <span>Фамилия</span>
-                            <input type="text" name="last_name" required>
+                            <input type="text" name="last_name" maxlength="100" required>
                         </label>
                         <label class="admin-field">
                             <span>Отчество</span>
-                            <input type="text" name="patronymic">
+                            <input type="text" name="patronymic" maxlength="100">
                         </label>
                         <label class="admin-field">
                             <span>Факультет</span>
-                            <select id="adminStudentFaculty" name="faculty" required>
-                                <option value="" selected disabled>Выберите факультет</option>
-                                <option value="it">ФАИТ</option>
-                                <option value="economics">ИЭФ</option>
-                                <option value="law">ФММТ</option>
+                            <select id="adminStudentFaculty" name="faculty_id" required disabled>
+                                <option value="" selected disabled>Загрузка факультетов...</option>
                             </select>
                         </label>
                         <label class="admin-field">
                             <span>Группа</span>
-                            <input type="text" name="group" required>
+                            <select id="adminStudentGroup" name="group_id" required disabled>
+                                <option value="" selected disabled>Сначала выберите факультет</option>
+                            </select>
+                        </label>
+                        <label class="admin-field">
+                            <span>Дата рождения</span>
+                            <input type="date" name="birth_date" required>
+                        </label>
+                        <label class="admin-field">
+                            <span>Номер телефона</span>
+                            <input type="tel" id="phone" name="phone" inputmode="tel" autocomplete="tel" maxlength="18" placeholder="+7 (___) ___-__-__">
                         </label>
                         <label class="admin-field">
                             <span>Логин</span>
-                            <input type="text" name="register_login" required>
+                            <input type="text" name="login" minlength="3" maxlength="50" autocomplete="username" required>
                         </label>
                         <label class="admin-field">
                             <span>Пароль</span>
-                            <input type="password" name="register_password" required>
+                            <input type="password" name="password" minlength="12" maxlength="72" autocomplete="new-password" required>
                         </label>
                         <label class="admin-field">
                             <span>Повторите пароль</span>
-                            <input type="password" name="confirm_password" required>
+                            <input type="password" name="password_confirmation" minlength="12" maxlength="72" autocomplete="new-password" required>
                         </label>
                     </div>
                     <div class="admin-form-actions">
-                        <span class="admin-form-status" id="adminStudentStatus" role="status" aria-live="polite">Заполните форму и нажмите «Добавить студента» для проверки.</span>
-                        <button class="admin-button admin-button-secondary" id="adminStudentCheck" type="button">Проверить данные</button>
+                        <span class="admin-form-status" id="adminStudentStatus" role="status" aria-live="polite"></span>
+                        <button class="admin-button admin-button-secondary" id="adminStudentSubmit" type="submit" disabled>Добавить студента</button>
                     </div>
                 </form>
+                <div class="admin-form-grid admin-user-delete">
+                    <label class="admin-field">
+                        <span>Удалить студента</span>
+                        <select id="adminStudentDeleteSelect" disabled>
+                            <option value="" selected>Загрузка списка студентов...</option>
+                        </select>
+                    </label>
+                    <div class="admin-field admin-user-delete-action">
+                        <span aria-hidden="true">&nbsp;</span>
+                        <button class="admin-button admin-button-danger" id="adminStudentDelete" type="button" disabled>Удалить студента</button>
+                    </div>
+                </div>
             </section>
 
             <section class="admin-section" id="staff" aria-labelledby="adminStaffTitle">
@@ -182,6 +204,18 @@ stud_require('admin');
                         <button class="admin-button admin-button-secondary" id="adminStaffSubmit" type="submit">Добавить сотрудника</button>
                     </div>
                 </form>
+                <div class="admin-form-grid admin-user-delete">
+                    <label class="admin-field">
+                        <span>Удалить сотрудника</span>
+                        <select id="adminStaffDeleteSelect" disabled>
+                            <option value="" selected>Загрузка списка сотрудников...</option>
+                        </select>
+                    </label>
+                    <div class="admin-field admin-user-delete-action">
+                        <span aria-hidden="true">&nbsp;</span>
+                        <button class="admin-button admin-button-danger" id="adminStaffDelete" type="button" disabled>Удалить сотрудника</button>
+                    </div>
+                </div>
             </section>
         </main>
     </div>
@@ -326,6 +360,6 @@ stud_require('admin');
 
     <?php include '../includes/footer.php'; ?>
     <script src="../js/custom-select.js?v=4"></script>
-    <script src="../js/admin.js?v=14"></script>
+    <script src="../js/admin.js?v=17"></script>
 </body>
 </html>

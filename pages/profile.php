@@ -253,7 +253,7 @@ $isEmployee = $studRole === 'employee';
         </div>
         <form id="profileForm" class="event-modal-form" novalidate>
             <div class="event-form-grid">
-                <label class="event-field-wide">
+                <label>
                     Фамилия
                     <input type="text" id="profileLastName" name="lastName" autocomplete="family-name" maxlength="100" required>
                 </label>
