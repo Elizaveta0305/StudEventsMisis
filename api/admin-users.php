@@ -116,6 +116,19 @@ function adminUsersCreateStudent(PDO $db, array $input): never
     if (!$facultyId || !$groupId) {
         adminUsersRespond(422, ['error' => 'Выберите факультет и группу из списка.']);
     }
+    $existingAccount = $db->prepare(
+        'SELECT `id_уровня_доступа` FROM `Пользователи`
+         WHERE `id_пользователя` = :user_id LIMIT 1'
+    );
+    $existingAccount->execute(['user_id' => (int)$studentNumber]);
+    $existingRole = $existingAccount->fetchColumn();
+    if ($existingRole === 'employee' || $existingRole === 'teacher') {
+        adminUsersRespond(409, [
+            'error' => $existingRole === 'teacher'
+                ? 'Этот номер уже принадлежит преподавателю. Укажите номер студенческого билета студента.'
+                : 'Этот номер уже принадлежит сотруднику. Укажите номер студенческого билета студента.',
+        ]);
+    }
     if (!preg_match('/^[A-Za-z0-9._-]{3,50}$/', $login)) {
         adminUsersRespond(422, ['error' => 'Логин: от 3 до 50 символов — латинские буквы, цифры, точка, дефис или подчёркивание.']);
     }
